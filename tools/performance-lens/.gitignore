@@ -1,0 +1,7 @@
+build/
+.oplens/
+result
+
+# Documentation stays on this machine.
+/docs-local/
+*.md
