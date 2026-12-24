@@ -13,21 +13,23 @@ HELP :: `senseless terminal spike: Liverpool v Manchester United
   WASD or arrows   run (8 directions)
   Space, J or Enter   tap: pass   hold: kick or shoot   no ball: slide tackle / header
   WASD just after a kick   aftertouch: sideways curls, back lifts
+  - and =   slower and faster (50 is the PAL Amiga, 60 an NTSC one, 70 the PC)
   P pause   R renderer   C computer plays your side   F stats   Q quit
 
-Options: --demo  --mode octant|half|kitty  --minutes 3|5|7|10  --seed N
+Options: --demo  --speed 50|60|70|80 --mode octant|half|kitty  --minutes 3|5|7|10  --seed N
          --bench FILE  --selftest`
 
 Options :: struct {
 	demo, selftest, no_shm: bool,
 	mode:    Mode,
 	minutes: int,
+	speed:   int, // simulation steps per second
 	seed:    u32,
 	bench:   string,
 }
 
 main :: proc() {
-	o := Options{minutes = 3, seed = u32(time.now()._nsec / 1000)}
+	o := Options{minutes = 3, speed = 60, seed = u32(time.now()._nsec / 1000)}
 	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
 		next := args[i + 1] if i + 1 < len(args) else ""
@@ -36,7 +38,9 @@ main :: proc() {
 		case "--selftest": o.selftest = true
 		case "--no-shm": o.no_shm = true
 		case "--shots": shot_report(60); return
+		case "--feel": feel_report(40); return
 		case "--mode": o.mode = .Half if next == "half" else .Kitty if next == "kitty" else .Octant; i += 1
+		case "--speed": o.speed = clamp(strconv.parse_int(next) or_else 60, 25, 120); i += 1
 		case "--minutes": o.minutes = strconv.parse_int(next) or_else 3; i += 1
 		case "--seed": o.seed = u32(strconv.parse_int(next) or_else 1); i += 1
 		case "--bench": o.bench = next; i += 1
@@ -66,6 +70,21 @@ hud :: proc(b: ^strings.Builder, t: ^Term, g: ^Game, human: int, paused: bool, s
 	if msg != "" do fmt.sbprintf(b, "   \e[1;38;2;255;236;90m%s", msg)
 	c := data(&g.players[g.teams[max(human, 0)].controlled])
 	who := fmt.tprintf("%d %s", c.number, c.name) if human >= 0 else "Computer v computer"
+	if human >= 0 && g.event_age[human] < 75 && g.event[human] != .None {
+		by := data(&g.players[g.event_by[human]]).name
+		did := ""
+		switch g.event[human] {
+		case .None:
+		case .Pass: did = fmt.tprintf("pass to %s", by)
+		case .Free_Pass: did = "pass into space"
+		case .Kick: did = "kick"
+		case .Shot: did = fmt.tprintf("shot by %s", by)
+		case .Slide: did = "slide tackle"
+		case .Tackle_Won: did = "tackle won"
+		case .Header: did = "header"
+		}
+		who = fmt.tprintf("%-16s %-22s", who, did)
+	}
 	fmt.sbprintf(b, "\e[%d;1H\e[0;48;2;16;24;16m\e[2K\e[1;38;2;255;236;90m  %s\e[22;38;2;150;180;150m   %s", t.rows, who, stats if stats != "" else "WASD run   Space pass / hold to kick / tackle   P pause   R renderer   Q quit")
 	strings.write_string(b, "\e[0m")
 }
@@ -84,7 +103,8 @@ play :: proc(o: Options) {
 	frame: Frame
 	human := -1 if o.demo || o.bench != "" else 0
 	paused, show_stats := false, false
-	STEP :: time.Second / HZ
+	speed := o.speed
+	speed_note := 0
 	next := time.tick_now()
 	stat_at := next
 	drawn, dropped, bytes, late := 0, 0, 0, 0
@@ -96,6 +116,7 @@ play :: proc(o: Options) {
 	bench_end := 500
 
 	for !t.quit && !stop_requested {
+		step := time.Second / time.Duration(speed)
 		if o.bench == "" {
 			for {
 				left := time.duration_milliseconds(time.tick_diff(time.tick_now(), next))
@@ -104,13 +125,15 @@ play :: proc(o: Options) {
 				term_read(t)
 				term_flush(t)
 			}
-			next = time.tick_add(next, STEP)
-			if time.tick_diff(next, time.tick_now()) > 5 * STEP { next = time.tick_now(); late += 1 } // suspended
+			next = time.tick_add(next, step)
+			if time.tick_diff(next, time.tick_now()) > 5 * step { next = time.tick_now(); late += 1 } // suspended
 		}
 		for r in t.pressed {
 			switch r {
 			case 'q': t.quit = true
 			case 'p': paused = !paused
+			case '-': speed = max(speed - 5, 40); speed_note = speed * 2
+			case '=', '+': speed = min(speed + 5, 100); speed_note = speed * 2
 			case 'r':
 				enc.mode = Mode((int(enc.mode) + 1) % len(Mode))
 				enc.full = true
@@ -121,6 +144,10 @@ play :: proc(o: Options) {
 			}
 		}
 		clear(&t.pressed)
+		if speed_note > 0 {
+			speed_note -= 1
+			stats = "" if speed_note == 0 else fmt.bprintf(stats_buf[:], "Speed %d (the PAL Amiga is 50)", speed)
+		}
 
 		if !paused {
 			g.teams[0].cpu = human != 0
@@ -168,7 +195,7 @@ play :: proc(o: Options) {
 			bench_bytes += size
 			if drawn >= bench_end do break
 		} else if time.tick_since(stat_at) >= time.Second {
-			if show_stats do stats = fmt.bprintf(stats_buf[:], "%s %dx%d px   %d fps   %d dropped   %.0f kB/frame   %.2f ms/frame", enc.mode, w, h, drawn, dropped, f64(bytes) / 1024 / f64(max(drawn, 1)), time.duration_milliseconds(work) / f64(max(drawn, 1)))
+			if show_stats && speed_note == 0 do stats = fmt.bprintf(stats_buf[:], "%s %dx%d px   %d fps   %d dropped   %.0f kB/frame   %.2f ms/frame", enc.mode, w, h, drawn, dropped, f64(bytes) / 1024 / f64(max(drawn, 1)), time.duration_milliseconds(work) / f64(max(drawn, 1)))
 			stat_at = time.tick_now()
 			drawn, dropped, bytes, work = 0, 0, 0, 0
 		}
