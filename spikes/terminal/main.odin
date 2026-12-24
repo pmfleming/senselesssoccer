@@ -89,6 +89,7 @@ play :: proc(o: Options) {
 	stat_at := next
 	drawn, dropped, bytes, late := 0, 0, 0, 0
 	stats := ""
+	stats_buf: [256]u8
 	work: time.Duration
 	bench_ms: [dynamic]f64
 	bench_bytes := 0
@@ -167,8 +168,7 @@ play :: proc(o: Options) {
 			bench_bytes += size
 			if drawn >= bench_end do break
 		} else if time.tick_since(stat_at) >= time.Second {
-			if show_stats do stats = fmt.tprintf("%s %dx%d px   %d fps   %d dropped   %.0f kB/frame   %.2f ms/frame", enc.mode, w, h, drawn, dropped, f64(bytes) / 1024 / f64(max(drawn, 1)), time.duration_milliseconds(work) / f64(max(drawn, 1)))
-			if show_stats do stats = strings.clone(stats) // outlives this frame's temp memory
+			if show_stats do stats = fmt.bprintf(stats_buf[:], "%s %dx%d px   %d fps   %d dropped   %.0f kB/frame   %.2f ms/frame", enc.mode, w, h, drawn, dropped, f64(bytes) / 1024 / f64(max(drawn, 1)), time.duration_milliseconds(work) / f64(max(drawn, 1)))
 			stat_at = time.tick_now()
 			drawn, dropped, bytes, work = 0, 0, 0, 0
 		}
