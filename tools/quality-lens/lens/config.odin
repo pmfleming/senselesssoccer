@@ -23,7 +23,8 @@ Config :: struct {
 	odin_args:            []string `json:"odin_args"`,
 	timeout_seconds:      int `json:"timeout_seconds"`,
 	baseline:             string `json:"baseline"`,
-	fail_on:              string `json:"fail_on"`,
+	fail_on:              string `json:"fail_on"`, // new findings of this level or above fail the command
+	require_complete:     bool `json:"require_complete"`, // missing evidence is not a pass
 	gates:                Gate_Config `json:"gates"`,
 	limits:               Limits `json:"limits"`,
 	clones:               Clone_Config `json:"clones"`,
@@ -43,8 +44,10 @@ Gate_Config :: struct {
 	fail_on_bad_memory: bool `json:"fail_on_bad_memory"`,
 }
 
-// A measurement above its limit is a signal. Zero switches a limit off.
+// A measurement above its limit is a signal: a reason to look, not a defect.
+// Zero switches a limit off.
 Limits :: struct {
+	level:                string `json:"level"`,
 	cyclomatic:           int `json:"cyclomatic"`,
 	cognitive:            int `json:"cognitive"`,
 	nesting:              int `json:"nesting"`,
@@ -96,6 +99,7 @@ default_config :: proc() -> Config {
 		test_files = DEFAULT_TEST_FILES,
 		timeout_seconds = 120,
 		fail_on = "warning",
+		require_complete = true,
 		gates = {
 			format = "required",
 			check = "required",
@@ -106,6 +110,7 @@ default_config :: proc() -> Config {
 			sanitizer = "address",
 		},
 		limits = {
+			level = "info",
 			cyclomatic = 20,
 			cognitive = 15,
 			nesting = 4,
@@ -153,6 +158,8 @@ validate_config :: proc(config: ^Config) -> (problem: string) {
 	if config.clones.min_tokens < 20 do return "clones.min_tokens must be at least 20"
 	if config.clones.min_lines < 1 do return "clones.min_lines must be at least 1"
 	problem = one_of("fail_on", config.fail_on, "error", "warning")
+	if problem != "" do return
+	problem = one_of("limits.level", config.limits.level, "error", "warning", "info")
 	if problem != "" do return
 	gates := [?][2]string {
 		{"gates.format", config.gates.format},
