@@ -1,0 +1,166 @@
+package main
+
+import probe "../../probe"
+import "core:strings"
+import "core:testing"
+
+expect :: testing.expect_value
+
+// n frames of 1 ms draw work at 50 Hz, every `slow`th taking 25 ms.
+@(private = "file")
+frames :: proc(n: int, slow := 0) -> Log {
+	out: [dynamic]probe.Frame
+	for i in 0 ..< n {
+		f := probe.Frame{start = i64(i) * 20e6, delivered = -1, steps = 1}
+		f.phases[.Draw] = 25e6 if slow > 0 && i % slow == slow - 1 else 1e6
+		f.phases[.Wait] = 20e6 - f.phases[.Draw]
+		append(&out, f)
+	}
+	return {frames = out[:]}
+}
+
+@(test)
+percentiles_are_observed_values :: proc(t: ^testing.T) {
+	expect(t, percentile({1, 2, 3, 4}, 50), 2)
+	expect(t, percentile({1, 2, 3, 4}, 99), 4)
+	expect(t, percentile({7}, 50), 7)
+}
+
+@(test)
+frames_become_metrics :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	log := frames(1101, 100)
+	log.frames[5].heap_allocs = 9 // warm-up, must not count
+	log.frames[1100].heap_allocs = 9 // shutdown, must not count
+	log.frames[500].heap_allocs = 2
+	log.frames[600].delivered = 21e6 // late output is a miss even if the work was short
+	log.frames[700].steps = 3
+	m, problem := measure_frames(log, 100, 20)
+	expect(t, problem, "")
+	expect(t, m["frames.count"], 1000)
+	expect(t, m["work.p50_ms"], 1)
+	expect(t, m["work.max_ms"], 25)
+	expect(t, m["frames.missed"], 11)
+	expect(t, m["heap.allocs"], 2)
+	expect(t, m["heap.frames"], 1)
+	expect(t, m["steps.catch_up"], 2)
+	expect(t, "phase.encode.p50_ms" in m, false)
+	expect(t, "phase.draw.p99_ms" in m, true)
+}
+
+@(test)
+no_p99_from_few_frames :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	m, _ := measure_frames(frames(200), 10, 20)
+	expect(t, "work.p50_ms" in m, true)
+	expect(t, "work.p99_ms" in m, false)
+}
+
+@(test)
+damaged_logs_are_refused :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	frame := "f\t1\t0\t0\t0\t0\t0\t0\t0\t0\t-1\t1\t0\t5\t0\t0\t0\t0\t0\t0\n"
+	good := strings.concatenate({"oplens-log\t1\ncost\t5\n", frame, "digest\tabc\nend\t1\t0\n"})
+	log, problem := parse_log(good)
+	expect(t, problem, "")
+	expect(t, len(log.frames), 1)
+	expect(t, log.frames[0].output, 5)
+	expect(t, log.digest, "abc")
+	for text in ([]string{
+		"",
+		"oplens-log\t2\nend\t0\t0\n",
+		strings.concatenate({"oplens-log\t1\n", frame}), // killed before finish
+		strings.concatenate({"oplens-log\t1\n", frame, "end\t2\t0\n"}), // a frame lost
+		strings.concatenate({"oplens-log\t1\n", frame, "end\t1\t3\n"}), // ran out of records
+		strings.concatenate({"oplens-log\t1\nf\t1\t2\n", "end\t1\t0\n"}),
+	}) {
+		_, p := parse_log(text)
+		testing.expectf(t, p != "", "accepted %q", text)
+	}
+}
+
+@(private = "file")
+launches :: proc(metric: string, values: ..f64) -> Result {
+	out: [dynamic]Launch
+	for v in values {
+		l: Launch
+		l.metrics[metric] = v
+		append(&out, l)
+	}
+	return {launches = out[:]}
+}
+
+@(test)
+timings_need_agreement :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	g := Gate{metric = "work.p99_ms", max = 10}
+	expect(t, judge_gate(g, launches(g.metric, 5, 6, 7), 3).outcome, Outcome.Pass)
+	expect(t, judge_gate(g, launches(g.metric, 5, 6, 11), 3).outcome, Outcome.Inconclusive)
+	expect(t, judge_gate(g, launches(g.metric, 12, 13, 11), 3).outcome, Outcome.Fail)
+	expect(t, judge_gate(g, launches(g.metric, 5), 1).outcome, Outcome.Inconclusive)
+	expect(t, judge_gate(g, launches(g.metric, 5, 5), 3).outcome, Outcome.Incomplete)
+
+	busy := launches(g.metric, 12, 13, 11)
+	busy.launches[1].noisy = "busy"
+	expect(t, judge_gate(g, busy, 3).outcome, Outcome.Inconclusive)
+	busy = launches(g.metric, 5, 6, 7)
+	busy.launches[1].noisy = "busy"
+	expect(t, judge_gate(g, busy, 3).outcome, Outcome.Pass)
+}
+
+@(test)
+counts_fail_on_one_launch :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	g := Gate{metric = "heap.allocs", max = 0}
+	expect(t, judge_gate(g, launches(g.metric, 0, 0, 1), 3).outcome, Outcome.Fail)
+	expect(t, judge_gate(g, launches(g.metric, 0), 1).outcome, Outcome.Pass)
+	expect(t, judge_gate(g, launches("other", 0), 1).outcome, Outcome.Incomplete)
+	floor := Gate{metric = "sim.ticks_per_second", min = 100}
+	expect(t, judge_gate(floor, launches(floor.metric, 90, 91, 92), 3).outcome, Outcome.Fail)
+	expect(t, judge_gate(floor, launches(floor.metric, 190, 191, 192), 3).outcome, Outcome.Pass)
+}
+
+@(test)
+a_changed_simulation_is_rejected :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	r := Result{launches = make([]Launch, 2)}
+	r.launches[0].digest, r.launches[1].digest = "a", "a"
+	g := Gate{metric = "digest", equals = "a"}
+	expect(t, judge_gate(g, r, 2).outcome, Outcome.Pass)
+	g.equals = "b"
+	expect(t, judge_gate(g, r, 2).outcome, Outcome.Fail)
+	g.equals = ""
+	expect(t, judge_gate(g, r, 2).outcome, Outcome.Incomplete)
+	r.launches[1].digest = "b"
+	expect(t, judge_gate(g, r, 2).outcome, Outcome.Fail)
+}
+
+@(test)
+not_run_is_not_a_pass :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	c := Config{promises = {{id = "p", gates = {{scenario = "s", metric = "heap.allocs", max = 0}}}}}
+	p := judge(c, nil)
+	expect(t, p[0].outcome, Outcome.Not_Run)
+	expect(t, exit_code(p), 4)
+	expect(t, exit_code(nil), 4)
+}
+
+@(test)
+configuration_mistakes_are_reported :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	base :: `{schema: 1, deadline_ms: 20, /* comment */ scenarios: {s: {kind: "Pty", command: ["x"]%s}}, promises: [{id: "p", gates: [{scenario: "%s", metric: "work.p99_ms"%s}]}]}`
+	fill :: proc(parts: [3]string) -> []u8 {
+		s := base
+		for p in parts do s, _ = strings.replace(s, "%s", p, 1)
+		return transmute([]u8)s
+	}
+	c, problem := parse_config(fill({"", "s", ", max: 10"}))
+	expect(t, problem, "")
+	expect(t, c.scenarios["s"].launches, 5)
+	expect(t, c.scenarios["s"].kind, Kind.Pty)
+	expect(t, c.promises[0].gates[0].max.? or_else 0, 10)
+	for mistake in ([][3]string{{", launchs: 3", "s", ", max: 10"}, {"", "other", ", max: 10"}, {"", "s", ""}, {"", "s", ", maximum: 10"}}) {
+		_, p := parse_config(fill(mistake))
+		testing.expectf(t, p != "", "accepted %v", mistake)
+	}
+}
