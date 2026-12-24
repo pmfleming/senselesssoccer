@@ -97,7 +97,7 @@ RULES := [?]Rule {
 		needs = .Types,
 		summary = "A package-level variable is assigned or its address is taken.",
 		rationale = "Hidden inputs make a procedure's result depend on more than its parameters, which breaks replays, tests that run in parallel and deterministic simulation. This lists them; raise the level for code that must not have any.",
-		source = "https://odin-lang.org/docs/faq/",
+		source = "No Odin source: a general design judgement, which is why the level is info.",
 		limits = "An inventory of package-level state, not of its harm. @(static) locals are not listed.",
 		run = rule_mutable_global,
 	},
