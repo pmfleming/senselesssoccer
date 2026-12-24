@@ -1,0 +1,78 @@
+// Speed review for senselesssoccer's terminal version. JSON5, so comments are
+// allowed. Paths are relative to `root`, which is relative to this file.
+//
+// Build the measured program first, from the game's directory:
+//   odin build spikes/terminal -o:speed -define:OPLENS=true \
+//     -collection:lens=../odin-performance-lens -out:build/terminal-lens
+{
+	schema: 1,
+	project: "senselesssoccer",
+	root: "../../senselesssoccer",
+	output: "build/oplens",
+
+	// One step of the original's 50 Hz simulation.
+	deadline_ms: 20,
+
+	scenarios: {
+		simulation: {
+			about: "50,000 ticks, computer v computer, nothing drawn",
+			command: ["build/terminal-lens", "--bench-sim", "50000", "--seed", "7"],
+			warmup_frames: 20, // a frame is 50 ticks here
+			digest: "Probe",
+		},
+
+		// Played at normal speed, so the processor idles between frames as it
+		// does for a player. This is what the deadline is judged on.
+		play_octant: {
+			kind: "Pty",
+			command: ["build/terminal-lens", "--demo", "--speed", "50", "--seed", "7", "--mode", "octant"],
+			cols: 160, rows: 45, launches: 3, warmup_frames: 50,
+			run_ms: 12500, quit: "\u001b[113u",
+		},
+		play_half: {
+			kind: "Pty",
+			command: ["build/terminal-lens", "--demo", "--speed", "50", "--seed", "7", "--mode", "half"],
+			cols: 160, rows: 45, launches: 3, warmup_frames: 50,
+			run_ms: 12500, quit: "\u001b[113u",
+		},
+		play_kitty: {
+			kind: "Pty",
+			command: ["build/terminal-lens", "--demo", "--speed", "50", "--seed", "7", "--mode", "kitty"],
+			cols: 160, rows: 45, launches: 3, warmup_frames: 50,
+			run_ms: 12500, quit: "\u001b[113u",
+		},
+
+		// 500 frames as fast as they are read. Same frames every time, so the
+		// output can be compared between builds.
+		flood_octant: {
+			kind: "Pty",
+			command: ["build/terminal-lens", "--bench", "/dev/null", "--seed", "7", "--mode", "octant"],
+			cols: 160, rows: 45, warmup_frames: 50, digest: "Output",
+		},
+
+		// P pauses and resumes; the word appears in the same frame.
+		input: {
+			kind: "Latency",
+			command: ["build/terminal-lens", "--demo", "--speed", "50", "--seed", "7", "--mode", "octant"],
+			cols: 160, rows: 45, launches: 3, warmup_frames: 25,
+			send: "\u001b[112u", expect: "PAUSED", reset: "\u001b[112u", quit: "\u001b[113u",
+		},
+	},
+
+	promises: [
+		{
+			id: "smooth", says: "The match never stutters",
+			gates: [
+				{scenario: "play_octant", metric: "work.p99_ms", max: 5, why: "a quarter of the tick; the terminal and compositor need the rest"},
+				{scenario: "play_octant", metric: "frames.missed", max: 0},
+				{scenario: "play_octant", metric: "frames.dropped", max: 0},
+				{scenario: "play_half", metric: "work.p99_ms", max: 5},
+				{scenario: "play_half", metric: "frames.missed", max: 0},
+				{scenario: "play_kitty", metric: "work.p99_ms", max: 5},
+				{scenario: "play_kitty", metric: "frames.missed", max: 0},
+			],
+		},
+	],
+
+	advise: {packages: ["spikes/terminal"], loops: ["play"], hot: ["game_step"]},
+}

@@ -13,6 +13,9 @@ HELP :: `oplens: speed review for interactive Odin programs
       Launch the scenarios, keep the evidence, judge the promises.
   oplens check RUN_DIR --config FILE [--all]
       Judge evidence that was collected earlier against the configuration.
+  oplens advise --config FILE
+      Point out heap allocation in the source on the per-frame path. Advice
+      only: always exits with 0 if the source could be read.
   oplens doctor --config FILE
       Say what can be measured on this machine, without measuring.
 
@@ -103,6 +106,18 @@ command_check :: proc(o: Options) -> int {
 	return exit_code(e.promises)
 }
 
+command_advise :: proc(o: Options) -> int {
+	c := must_load(o)
+	if len(c.advise.packages) == 0 do fatal("the configuration names no packages to read under advise")
+	for p in c.advise.packages {
+		advice, problem := advise(fmt.tprintf("%s/%s", c.root, p), c.advise.loops, c.advise.hot)
+		if problem != "" do fatal("%s", problem)
+		fmt.printfln("%s: %d places to look at", p, len(advice))
+		for a in advice do fmt.printfln("  %s:%d  %s: %s%s", a.file, a.line, a.procedure, a.text, " (conditional)" if a.guarded else "")
+	}
+	return 0
+}
+
 command_doctor :: proc(o: Options) -> int {
 	c := must_load(o)
 	missing := 0
@@ -123,6 +138,7 @@ main :: proc() {
 	switch os.args[1] {
 	case "measure": os.exit(command_measure(o))
 	case "check": os.exit(command_check(o))
+	case "advise": os.exit(command_advise(o))
 	case "doctor": os.exit(command_doctor(o))
 	case "help", "--help", "-h": fmt.println(HELP)
 	case: fatal("unknown command %s; see oplens help", os.args[1])

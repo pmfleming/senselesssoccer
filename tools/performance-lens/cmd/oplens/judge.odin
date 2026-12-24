@@ -121,7 +121,7 @@ judge :: proc(c: Config, results: map[string]Result) -> []Judged_Promise {
 		verdicts: [dynamic]Verdict
 		for g in p.gates {
 			r, found := results[g.scenario]
-			if !found do r.not_run = "not selected"
+			if !found do r.not_run = NOT_SELECTED
 			v := judge_gate(g, r, c.scenarios[g.scenario].launches)
 			append(&verdicts, v)
 			if !g.optional do j.outcome = max(j.outcome, v.outcome)
@@ -132,6 +132,7 @@ judge :: proc(c: Config, results: map[string]Result) -> []Judged_Promise {
 	return out[:]
 }
 
+NOT_SELECTED :: "not selected"
 EXIT_ERROR :: 1
 
 exit_code :: proc(promises: []Judged_Promise) -> int {
