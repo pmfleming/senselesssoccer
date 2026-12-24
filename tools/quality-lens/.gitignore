@@ -1,0 +1,7 @@
+# Documentation stays local and is never published.
+/docs-local/
+
+/build/
+/result
+/.direnv/
+*.bin
