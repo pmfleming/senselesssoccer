@@ -41,6 +41,7 @@ main :: proc() {
 		case "--no-shm": o.no_shm = true
 		case "--shots": shot_report(60); return
 		case "--feel": feel_report(40); return
+		case "--solo": solo_report(100); return
 		case "--mode": o.mode = .Half if next == "half" else .Kitty if next == "kitty" else .Octant; o.mode_set = true; i += 1
 		case "--speed": o.speed = clamp(strconv.parse_int(next) or_else 60, 25, 120); i += 1
 		case "--minutes": o.minutes = strconv.parse_int(next) or_else 3; i += 1

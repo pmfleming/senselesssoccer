@@ -51,7 +51,6 @@ Player :: struct {
 	moving:     bool,
 	vel:        [2]f32, // dive
 	won:        bool,
-	travelled:  f32, // drives the run animation
 }
 
 Kick_Kind :: enum { None, Kick, Pass }
@@ -100,6 +99,7 @@ Game :: struct {
 	ball:      Ball,
 	owner:     int, // or -1
 	owner_lock: int,
+	kicked:    int, // tick of the last kick or pass
 	poss:      int, // team last in possession
 	phase:     Phase,
 	restart:   Restart,
@@ -248,8 +248,23 @@ launch :: proc(g: ^Game, by: int, dest: [2]f32, speed, vz: f32, kind: Kick_Kind,
 	for &q in g.players do if q.slot > 0 && dist2(q.pos, b.pos) < 14 * 14 do q.lock = max(q.lock, 6)
 	p.lock = 16
 	g.owner = -1
+	g.kicked = g.tick
 	g.poss = p.team
 	if g.phase == .Restart do g.phase = .Play
+}
+
+// Where a kick goes. Eight directions rarely point at the goal, so near it a
+// shot is turned to the nearest part of the mouth: from in front, straight up
+// is at the goal and a diagonal is that corner. A square ball stays a cross.
+kick_dest :: proc(g: ^Game, team: int, from: [2]f32, dir: int) -> [2]f32 {
+	d := DIRS[dir]
+	line := goal_y(g, team)
+	if abs(line - from.y) < 220 {
+		x := clamp(from.x + d.x * abs(line - from.y) / max(abs(d.y), 0.01), GOAL_L + 7, GOAL_R - 7)
+		v := linalg.normalize([2]f32{x, line} - from)
+		if linalg.dot(v, d) > (0.9239 if dir % 4 == 2 else 0.76) do d = v
+	}
+	return from + d * 1000
 }
 
 do_kick :: proc(g: ^Game, by: int) {
@@ -266,7 +281,7 @@ do_kick :: proc(g: ^Game, by: int) {
 		note(g, p.team, .Shot, by)
 	}
 	g.teams[p.team].receiver = -1
-	launch(g, by, g.ball.pos + DIRS[p.facing] * 1000, speed, 1.25, .Kick, p.facing)
+	launch(g, by, kick_dest(g, p.team, g.ball.pos, p.facing), speed, 1.25, .Kick, p.facing)
 }
 
 pass_target :: proc(g: ^Game, by, dir: int) -> int { // nearest within 22.5 degrees [S]
@@ -370,9 +385,9 @@ update_ball :: proc(g: ^Game) {
 	if g.phase == .Goal { // the net
 		top := b.pos.y < CY
 		b.pos.x = clamp(b.pos.x, GOAL_L + 2, GOAL_R - 2)
-		b.pos.y = clamp(b.pos.y, 116, 127) if top else clamp(b.pos.y, 771, 782)
-		b.z = min(b.z, 13)
-		if b.pos.y == 116 || b.pos.y == 782 do b.speed *= 0.5
+		b.pos.y = clamp(b.pos.y, 120, 127) if top else clamp(b.pos.y, 771, 782)
+		b.z = min(b.z, b.pos.y - 118 if top else 13) // stays under the net as seen from above
+		if b.pos.y == 120 || b.pos.y == 782 do b.speed *= 0.5
 		return
 	}
 	if g.phase != .Play do return
@@ -527,7 +542,6 @@ move_players :: proc(g: ^Game) {
 			st := p.speed / TURN
 			if l > 0.5 {
 				p.pos += d / l * min(st, l)
-				p.travelled += min(st, l)
 				p.moving = true
 				if l > 3 do p.facing = dir_of(d)
 			} else if g.phase != .Restart || i != g.taker {
@@ -537,8 +551,8 @@ move_players :: proc(g: ^Game) {
 			p.pos += DIRS[p.facing] * (p.speed / TURN)
 			if !p.won && b.z <= 8 && p.speed >= 512 && g.phase == .Play {
 				if dist2(p.pos + DIRS[p.facing] * 4, b.pos) <= 72 {
-					// Ball comes away at 125% of the slide; aftertouch still applies.
-					sp := p.speed * 1.25
+					// Ball comes away at 125% of the slide, 100% for the computer [S].
+					sp := p.speed * (1 if g.teams[p.team].cpu else 1.25)
 					launch(g, i, b.pos + DIRS[p.facing] * 1000, sp, 0, .Pass, p.facing)
 					g.teams[p.team].receiver = -1
 					p.won = true
@@ -576,6 +590,8 @@ move_players :: proc(g: ^Game) {
 	}
 }
 
+KEEPER_REACTION :: 10
+
 update_keeper :: proc(g: ^Game, i: int) {
 	p := &g.players[i]
 	b := &g.ball
@@ -583,7 +599,7 @@ update_keeper :: proc(g: ^Game, i: int) {
 	sk := 5 if p.team == LIVERPOOL else 4
 	own_y: f32 = Y1 if g.teams[p.team].up else Y0
 	// Hands: within reach of the ball.
-	reach: f32 = 12 if p.state == .Dive || b.z > 3 else 8
+	reach: f32 = 8 if p.state != .Dive else 12 if p.won else 4
 	in_box := abs(p.pos.x - CX) < 143 && abs(p.pos.y - own_y) < 87
 	if in_box && p.lock == 0 && b.z <= 17 && abs(b.pos.x - p.pos.x) <= reach && abs(b.pos.y - p.pos.y) <= 8 && p.state != .Down {
 		fast := b.speed > 1500
@@ -604,6 +620,7 @@ update_keeper :: proc(g: ^Game, i: int) {
 	v := b.dest - b.pos
 	l := math.sqrt(v.x * v.x + v.y * v.y)
 	if g.owner < 0 && b.speed > 512 && l > 1 {
+		if g.tick - g.kicked < KEEPER_REACTION do return // he has to see it first
 		vel := v / l * (b.speed / TURN)
 		if vel.y * (own_y - b.pos.y) > 0 && abs(vel.y) > 0.3 {
 			t := (p.pos.y - b.pos.y) / vel.y
@@ -611,7 +628,8 @@ update_keeper :: proc(g: ^Game, i: int) {
 			if t > 0 && t < 60 && abs(x - CX) < 48 {
 				dx := x - p.pos.x
 				if abs(dx) > 7 && t < 13 && abs(dx) < 24 /* [S] save distance */ {
-					p.state, p.timer = .Dive, 45
+					p.state, p.timer = .Dive, 75 // [S]
+					p.won = rnd(g, 16) < sk + 8 // a full-stretch dive can fall short
 					p.vel = {clamp(dx / max(t, 1) * 1.1, -KEEPER_DIVE[sk], KEEPER_DIVE[sk]), 0}
 					p.z = clamp(b.z, 0, 9)
 					p.facing = 2 if dx > 0 else 6
@@ -637,6 +655,11 @@ update_keeper :: proc(g: ^Game, i: int) {
 // counts as lost. Pressing the button inside this range still plays it.
 KEEP_RANGE :: 324
 
+// Chance in 32 of taking the ball off a man face to face, and how long a
+// defender who tried and failed is out of it.
+CONTEST :: 8
+BEATEN :: 30
+
 // Who has the ball, and the loose dribble.
 update_possession :: proc(g: ^Game) {
 	b := &g.ball
@@ -645,17 +668,25 @@ update_possession :: proc(g: ^Game) {
 		o := &g.players[g.owner]
 		if o.state != .Normal || dist2(o.pos, b.pos) > KEEP_RANGE do g.owner = -1
 	}
-	if b.z <= 12 {
+	if b.z < 8 { // [S] so a rising shot clears the defenders' feet
 		for &p, i in g.players {
 			if p.slot == 0 || p.lock > 0 || p.state != .Normal || i == g.owner do continue
+			// Only the player in control and the man a pass is meant for play the
+			// ball; it runs past everyone else [S].
+			if i != g.teams[p.team].controlled && i != g.teams[p.team].receiver do continue
 			if dist2(p.pos, b.pos) > 32 do continue // [S]
 			if g.owner >= 0 {
 				o := &g.players[g.owner]
 				if o.team == p.team || g.owner_lock > 0 do continue
+				// His body shields it: nobody takes it through his back.
+				if linalg.dot(p.pos - o.pos, DIRS[o.facing]) < 1 do continue
 				a, c := data(&p).skills, data(o).skills
 				diff := (a.tackling + a.control) / 2 - (c.tackling + c.control) / 2
 				g.owner_lock = 24
-				if rnd(g, 32) >= 11 + diff do continue // better player favoured
+				if rnd(g, 32) >= CONTEST + diff { // better player favoured
+					p.lock = BEATEN // he went for it and missed: go past him
+					continue
+				}
 			}
 			g.owner_lock = max(g.owner_lock, 24) // 12 updates to do something with it [S]
 			g.owner = i
@@ -705,7 +736,9 @@ pick_controlled :: proc(g: ^Game, team: int, fire: bool) {
 	cur := &g.players[t.controlled]
 	// Never swap players under a pressed button: the tackle is his.
 	if fire && cur.state == .Normal && cur.slot != 0 && dist2(cur.pos, g.ball.pos) <= 2450 do return
-	if t.switch_lock > 0 && cur.state == .Normal && cur.slot != 0 do return
+	if (t.switch_lock > 0 || reading(g, team)) && cur.state == .Normal && cur.slot != 0 do return
+	// While they dribble the same man stays on it, unless he is out of it [S].
+	if g.owner >= 0 && cur.state == .Normal && cur.slot != 0 && dist2(cur.pos, g.ball.pos) <= 3200 do return
 	best, bd := -1, f32(1e9)
 	for i in team * 11 + 1 ..< team * 11 + 11 {
 		p := &g.players[i]
@@ -852,7 +885,7 @@ pick_shot :: proc(g: ^Game, by, toward: int, line: f32) -> (dir, spin: int, ok: 
 		q := (toward + k + 8) % 8
 		b := g.ball
 		b.pos += DIRS[g.players[by].facing] * 18 // he runs on until the kick threshold
-		b.dest = b.pos + DIRS[q] * 1000
+		b.dest = kick_dest(g, g.players[by].team, b.pos, q)
 		b.speed, b.z, b.vz = 2208, 0, 1.25
 		b.kind, b.after, b.kick_dir, b.spin = .Kick, 0, q, 0
 		for i in 0 ..< 90 {
@@ -871,6 +904,13 @@ pick_shot :: proc(g: ^Game, by, toward: int, line: f32) -> (dir, spin: int, ok: 
 
 // The computer is a virtual joystick: it uses the same passes, kicks, tackles
 // and aftertouch as the human [S].
+// The computer needs a moment, as a person does, to read the other side's kick.
+REACTION :: 18
+
+reading :: proc(g: ^Game, team: int) -> bool {
+	return g.teams[team].cpu && g.owner < 0 && g.ball.by_team != team && g.tick - g.kicked < REACTION
+}
+
 ai_input :: proc(g: ^Game, team: int) -> Input {
 	t := &g.teams[team]
 	b := &g.ball
@@ -896,14 +936,19 @@ ai_input :: proc(g: ^Game, team: int) -> Input {
 	}
 	c := &g.players[t.controlled]
 	if g.owner != t.controlled {
+		if reading(g, team) do return {t.ai_dir, false} // carries on as he was
 		q := intercept(g, c)
 		v := q - c.pos
 		if dist2(q, c.pos) < 2 do return {-1, false}
 		dir := dir_of(v)
 		d := dist2(c.pos, b.pos)
 		opp_has := g.owner >= 0 && g.players[g.owner].team != team
+		t.ai_dir = dir
 		if b.z > 8 && b.z < 18 && d < 500 && rnd(g, 6) == 0 do return {dir, true}
-		if opp_has && d > 72 && d < 700 && t.held == 0 && rnd(g, 60) == 0 do return {dir, true}
+		if opp_has && d < 200 && t.held == 0 { // slides in only from close by, at a man turned away [S]
+			turn := (g.players[g.owner].facing - dir + 8) % 8
+			if turn >= 2 && turn <= 6 && rnd(g, 12) == 0 do return {dir, true}
+		}
 		return {dir, false}
 	}
 
