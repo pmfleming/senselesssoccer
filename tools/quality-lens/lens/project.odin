@@ -24,6 +24,7 @@ Source_File :: struct {
 	class:        Code_Class,
 	source_lines: int, // lines that are not blank
 	broken:       bool, // it does not parse, so its tree is not trusted
+	ignored:      bool, // tagged #+build ignore: a script of its own, not part of the package
 	semantics:    ^File_Semantics, // nil when the compiler did not cover the file
 }
 
@@ -168,7 +169,7 @@ load_package :: proc(p: ^Project, dir: string) -> (problem: string) {
 		for procedure in file.procs {
 			append(&p.procs, procedure)
 			if procedure.decl != nil do p.proc_by_decl[{full, procedure.name_offset}] = procedure
-			if procedure.name == "main" do pkg.program = true
+			if procedure.name == "main" && !file.ignored do pkg.program = true
 		}
 	}
 	if len(pkg.files) > 0 do append(&p.packages, pkg)
@@ -199,6 +200,7 @@ parse_source :: proc(p: ^Project, file: ^Source_File) {
 		add_gap(p, file.path, "does not parse with core:odin/parser (%s)", reason)
 		return
 	}
+	file.ignored = parser.parse_file_tags(file.ast^).ignore
 	file.tree = flatten_tree(file.ast)
 	collect_procedures(file)
 }

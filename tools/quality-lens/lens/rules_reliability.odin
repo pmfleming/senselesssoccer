@@ -2,6 +2,7 @@ package lens
 
 import "core:fmt"
 import "core:odin/ast"
+import tf "core:odin/tool-format"
 import "core:strings"
 
 rule_discarded_error :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
@@ -16,7 +17,7 @@ rule_discarded_error :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -
 			call := call_of(statement.expr)
 			if call == nil do continue
 			entity := callee_entity(file, call)
-			if entity == nil do continue
+			if entity == nil || is_conventionally_dropped(entity) do continue
 			signature, ok := parse_signature(entity_type(file, entity))
 			if !ok || len(signature.results) == 0 do continue
 			last := signature.results[len(signature.results) - 1]
@@ -25,6 +26,13 @@ rule_discarded_error :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -
 		}
 	}
 	return
+}
+
+// Writers are mostly memory, which cannot fail, and there is rarely anything
+// left to do when closing fails. Reporting these drowned the rest in core.
+@(private = "file")
+is_conventionally_dropped :: proc(entity: ^tf.Entity) -> bool {
+	return entity.name == "close" || (entity.pkg == "io" && strings.has_prefix(entity.name, "write"))
 }
 
 @(private = "file")

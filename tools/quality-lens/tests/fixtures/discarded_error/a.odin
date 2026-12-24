@@ -1,6 +1,7 @@
 package discarded_error
 
 import "core:fmt"
+import "core:io"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
@@ -38,4 +39,10 @@ clean :: proc(c: ^Codec, b: ^strings.Builder, f: ^os.File) -> Parse_Error {
 	defer delete(list)
 	append(&list, 1)
 	return .None
+}
+
+conventional :: proc(f: ^os.File, w: io.Writer) {
+	os.close(f)
+	io.write_string(w, "x")
+	io.flush(w) // want: odin.error.discarded
 }

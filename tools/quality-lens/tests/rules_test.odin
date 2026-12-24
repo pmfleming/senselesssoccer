@@ -104,8 +104,8 @@ leak_rule_says_when_it_gives_up :: proc(t: ^testing.T) {
 	lens.run_rules(project, &findings, &results)
 	for result in results {
 		if result.id != "odin.memory.unfreed-local" do continue
-		testing.expect_value(t, result.status, "not_evaluated")
-		testing.expect(t, result.reason != "")
+		testing.expect_value(t, result.status, "partial")
+		testing.expect(t, strings.contains(result.reason, "skipped 2 procedures"))
 	}
 }
 

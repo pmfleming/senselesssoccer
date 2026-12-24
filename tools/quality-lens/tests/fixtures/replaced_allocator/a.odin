@@ -13,3 +13,16 @@ work :: proc() {
 	scratch := make([]int, 4)
 	scratch[0] = 1
 }
+
+// Nothing that installs an allocator calls this.
+separate :: proc() -> int {
+	scratch := make([]int, 4) // want: odin.memory.unfreed-local
+	return scratch[0]
+}
+
+// Passing on the caller's allocator leaves the duty to free.
+passed_on :: proc(allocator := context.allocator) -> int {
+	context.allocator = allocator
+	scratch := make([]int, 4) // want: odin.memory.unfreed-local
+	return scratch[0]
+}

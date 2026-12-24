@@ -55,38 +55,75 @@ temp_path :: proc(r: ^Runner, suffix: string) -> string {
 	return fmt.aprintf("%s/%d%s", r.temp_dir, r.count, suffix)
 }
 
-run_command :: proc(r: ^Runner, command: []string, working_dir := "") -> (result: Command_Result) {
-	not_started :: proc(command: []string, err: os.Error) -> Command_Result {
-		return {status = .Not_Started, reason = fmt.aprintf("could not run %s: %v", command[0], err)}
+// How many children run at once. The compiler is itself parallel, so a few are
+// enough to stop waiting without taking over the machine.
+MAX_PARALLEL :: 4
+
+run_command :: proc(r: ^Runner, command: []string) -> Command_Result {
+	running := start_command(r, command)
+	return finish_command(r, &running)
+}
+
+// Runs independent commands, a few at a time. Results keep the input order.
+run_commands :: proc(r: ^Runner, commands: [][]string) -> []Command_Result {
+	results := make([]Command_Result, len(commands))
+	running := make([]Running_Command, len(commands))
+	for command, i in commands {
+		if i >= MAX_PARALLEL do results[i - MAX_PARALLEL] = finish_command(r, &running[i - MAX_PARALLEL])
+		running[i] = start_command(r, command)
 	}
+	for i in max(len(commands) - MAX_PARALLEL, 0) ..< len(commands) do results[i] = finish_command(r, &running[i])
+	return results
+}
 
-	stdout_path, stderr_path := temp_path(r, ".out"), temp_path(r, ".err")
-	stdout, stdout_err := os.create(stdout_path)
-	if stdout_err != nil do return not_started(command, stdout_err)
-	defer os.close(stdout)
-	stderr, stderr_err := os.create(stderr_path)
-	if stderr_err != nil do return not_started(command, stderr_err)
+@(private = "file")
+Running_Command :: struct {
+	name:                     string,
+	process:                  os.Process,
+	started:                  time.Tick,
+	stdout_path, stderr_path: string,
+	failure:                  string, // why it never started
+}
+
+@(private = "file")
+start_command :: proc(r: ^Runner, command: []string) -> (running: Running_Command) {
+	running.name = command[0]
+	running.stdout_path, running.stderr_path = temp_path(r, ".out"), temp_path(r, ".err")
+	running.started = time.tick_now()
+	process, err := start_process(command, r.env, running.stdout_path, running.stderr_path)
+	if err != nil do running.failure = fmt.aprintf("could not run %s: %v", command[0], err)
+	running.process = process
+	return
+}
+
+@(private = "file")
+start_process :: proc(command, env: []string, stdout_path, stderr_path: string) -> (process: os.Process, err: os.Error) {
+	stdout := os.create(stdout_path) or_return
+	defer os.close(stdout) // the child has its own handle
+	stderr := os.create(stderr_path) or_return
 	defer os.close(stderr)
+	return os.process_start({command = command, env = env, stdout = stdout, stderr = stderr})
+}
 
-	started := time.tick_now()
-	process, start_err := os.process_start(
-		{command = command, working_dir = working_dir, env = r.env, stdout = stdout, stderr = stderr},
-	)
-	if start_err != nil do return not_started(command, start_err)
-
-	state, wait_err := os.process_wait(process, r.timeout)
+@(private = "file")
+finish_command :: proc(r: ^Runner, running: ^Running_Command) -> (result: Command_Result) {
+	if running.failure != "" do return {status = .Not_Started, reason = running.failure}
+	// Killing pid 0 would signal our own process group.
+	if running.process.pid <= 0 do return {status = .Not_Started, reason = fmt.aprintf("%s has no process id", running.name)}
+	remaining := max(r.timeout - time.tick_since(running.started), time.Millisecond)
+	state, wait_err := os.process_wait(running.process, remaining)
 	if wait_err != nil || !state.exited {
 		result.status = .Timed_Out
-		result.reason = fmt.aprintf("%s did not finish within %.0f s", command[0], time.duration_seconds(r.timeout))
-		if kill_err := os.process_kill(process); kill_err != nil {
+		result.reason = fmt.aprintf("%s did not finish within %.0f s", running.name, time.duration_seconds(r.timeout))
+		if kill_err := os.process_kill(running.process); kill_err != nil {
 			result.reason = fmt.aprintf("%s, and could not be stopped: %v", result.reason, kill_err)
 		}
-		_, _ = os.process_wait(process)
+		_, _ = os.process_wait(running.process)
 	}
 	result.exit_code = state.exit_code
-	result.seconds = time.duration_seconds(time.tick_since(started))
-	result.stdout = read_text(stdout_path) or_else ""
-	result.stderr = read_text(stderr_path) or_else ""
+	result.seconds = time.duration_seconds(time.tick_since(running.started))
+	result.stdout = read_text(running.stdout_path) or_else ""
+	result.stderr = read_text(running.stderr_path) or_else ""
 	return
 }
 

@@ -52,17 +52,21 @@ resolve_from_root :: proc(p: ^Project, path: string) -> string {
 }
 
 load_semantics :: proc(p: ^Project) {
-	for pkg in p.packages do load_package_semantics(p, pkg)
+	outputs := make([]string, len(p.packages))
+	commands := make([][]string, len(p.packages))
+	for pkg, i in p.packages {
+		outputs[i] = temp_path(p.runner, ".json")
+		arguments := compiler_arguments(p, "check", pkg)
+		append(&arguments, "-export-semantics:json", fmt.aprintf("-export-semantics-file:%s", outputs[i]))
+		append(&arguments, "-json-errors", "-max-error-count:10000")
+		if !pkg.program do append(&arguments, "-no-entry-point")
+		commands[i] = arguments[:]
+	}
+	for result, i in run_commands(p.runner, commands) do read_package_semantics(p, p.packages[i], result, outputs[i])
 }
 
 @(private = "file")
-load_package_semantics :: proc(p: ^Project, pkg: ^Package) {
-	output := temp_path(p.runner, ".json")
-	arguments := compiler_arguments(p, "check", pkg)
-	append(&arguments, "-export-semantics:json", fmt.aprintf("-export-semantics-file:%s", output))
-	append(&arguments, "-json-errors", "-max-error-count:10000")
-	if !pkg.program do append(&arguments, "-no-entry-point")
-	result := run_command(p.runner, arguments[:])
+read_package_semantics :: proc(p: ^Project, pkg: ^Package, result: Command_Result, output: string) {
 	if result.status != .Exited {
 		add_gap(p, pkg.path, "no type information: %s", result.reason)
 		return
@@ -82,7 +86,7 @@ load_package_semantics :: proc(p: ^Project, pkg: ^Package) {
 	}
 	uncovered := 0
 	files: for file in pkg.files {
-		if file.broken do continue
+		if file.broken || file.ignored do continue
 		for &exported in data.exported {
 			if exported.file < 0 || data.files[exported.file] != file.fullpath do continue
 			file.semantics = new(File_Semantics)

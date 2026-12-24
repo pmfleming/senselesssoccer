@@ -8,7 +8,7 @@ RULES := [?]Rule {
 		summary = "A call's error result is dropped without being acknowledged.",
 		rationale = "Odin has no exceptions, so an error that is not looked at is lost. Handle it, propagate it with or_return, or write `_ =` to show that dropping it is a decision.",
 		source = "https://odin-lang.org/docs/overview/#or_return-operator",
-		limits = "Looks at the last result's type: names ending in Error, Err or Errno, and core:sys/posix `result`. Dropped `ok` booleans, C-style -1 results and Allocator_Error are not reported. Calls directly under `defer` are not reported, because there is nobody left to tell.",
+		limits = "Looks at the last result's type: names ending in Error, Err or Errno, and core:sys/posix `result`. Dropped `ok` booleans, C-style -1 results and Allocator_Error are not reported, nor are procedures named close and the write procedures of core:io, whose errors are dropped by convention. Calls directly under `defer` are not reported, because there is nobody left to tell.",
 		run = rule_discarded_error,
 	},
 	{
@@ -18,7 +18,7 @@ RULES := [?]Rule {
 		summary = "Memory is allocated into a local that never leaves the procedure and is never freed.",
 		rationale = "Odin's memory is managed by hand and context.allocator is a heap by default. When the only reference dies with the procedure, the memory leaks on every call.",
 		source = "https://odin-lang.org/docs/overview/#allocators",
-		limits = "Gives up on a local as soon as it is returned, stored, reassigned or passed to a procedure it does not know. Skips `main`, whose memory lives as long as the program, and the whole project if any code replaces context.allocator with something other than a tracking allocator.",
+		limits = "Gives up on a local as soon as it is returned, stored, reassigned or passed to a procedure it does not know. Skips `main`, whose memory lives as long as the program, and all code called from a procedure that installs another allocator than a tracking one.",
 		run = rule_unfreed_local,
 	},
 	{
@@ -33,7 +33,7 @@ RULES := [?]Rule {
 	},
 	{
 		id = "odin.safety.transmute-slice-length",
-		level = "error",
+		level = "warning",
 		needs = .Types,
 		summary = "A slice is transmuted to elements of another size, keeping the old length.",
 		rationale = "transmute copies the slice's pointer and length unchanged, so the length counts elements of the old size: the result covers too little memory or runs past the end. slice.reinterpret and slice.to_bytes recompute it.",
@@ -78,14 +78,14 @@ RULES := [?]Rule {
 		summary = "A package-level variable is never written to.",
 		rationale = "A table that only looks mutable invites a write from anywhere. @(rodata) puts it in read-only memory, so that a stray write fails instead of changing the program's data.",
 		source = "https://odin-lang.org/docs/attributes/#rodata",
-		limits = "Only variables whose value is a plain literal, in programs or private to the package. Anything whose address is taken or that is sliced counts as written.",
+		limits = "Only variables whose value is a plain literal, in programs or private to the package. A variable whose address is taken counts as written, and nothing is said about one that is sliced.",
 		run = rule_global_never_written,
 	},
 	{
 		id = "odin.state.mutable-global",
 		level = "info",
 		needs = .Types,
-		summary = "A package-level variable is written to.",
+		summary = "A package-level variable is assigned or its address is taken.",
 		rationale = "Hidden inputs make a procedure's result depend on more than its parameters, which breaks replays, tests that run in parallel and deterministic simulation. This lists them; raise the level for code that must not have any.",
 		source = "https://odin-lang.org/docs/faq/",
 		limits = "An inventory of package-level state, not of its harm. @(static) locals are not listed.",

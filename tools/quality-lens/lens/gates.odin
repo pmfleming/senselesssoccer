@@ -65,8 +65,14 @@ has_tests :: proc(pkg: ^Package) -> bool {
 format_gate :: proc(p: ^Project, pkg: ^Package) -> (gate: Gate_Result) {
 	gate = {gate = "format", package_path = pkg.path, required = p.config.gates.format == "required", command = "odinfmt <file>"}
 	unformatted, unknown: [dynamic]string
-	for file in pkg.files {
-		result := run_command(p.runner, {"odinfmt", file.fullpath})
+	commands := make([][]string, len(pkg.files))
+	for file, i in pkg.files {
+		command := make([]string, 2)
+		command[0], command[1] = "odinfmt", file.fullpath
+		commands[i] = command
+	}
+	for result, i in run_commands(p.runner, commands) {
+		file := pkg.files[i]
 		gate.seconds += result.seconds
 		switch {
 		case result.status != .Exited:
@@ -216,7 +222,7 @@ test_gate :: proc(p: ^Project, pkg: ^Package, sanitized: bool) -> (gate: Gate_Re
 		gate.reason = fmt.aprintf("the test build failed: %s", first_line(build.stderr))
 		return
 	}
-	run := run_command(p.runner, {binary}, p.root)
+	run := run_command(p.runner, {binary})
 	gate.seconds += run.seconds
 	output := strings.concatenate({run.stdout, run.stderr})
 	summary := summarise_tests(output)

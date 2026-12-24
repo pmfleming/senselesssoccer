@@ -1,19 +1,23 @@
 package lens
 
+import "core:fmt"
 import "core:odin/ast"
 import "core:odin/tokenizer"
 import tf "core:odin/tool-format"
 import "core:strings"
 
 rule_unfreed_local :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
-	if replaces_context_allocator(p) do return "the project installs its own context.allocator, so missing frees prove nothing"
+	covered := procedures_under_own_allocator(p)
+	if len(covered) > 0 {
+		abstained = fmt.aprintf("skipped %d procedures that run under an allocator the project installs, where missing frees prove nothing", len(covered))
+	}
 	for file in p.files {
 		if !rule_covers(rule, file) do continue
 		for node, i in file.tree {
 			decl, is_decl := node.node.derived.(^ast.Value_Decl)
 			if !is_decl || !decl.is_mutable || node.owner == NO_NODE do continue
 			procedure := file.procs[node.owner]
-			if procedure.name == "main" || has_attribute(decl, "static") || len(decl.names) == 0 do continue
+			if procedure.name == "main" || covered[procedure] || has_attribute(decl, "static") || len(decl.names) == 0 do continue
 			ident, is_ident := decl.names[0].derived.(^ast.Ident)
 			if !is_ident || ident.name == "_" do continue
 			allocator := allocating_call(file, decl)
@@ -34,25 +38,43 @@ rule_unfreed_local :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> 
 	return
 }
 
-// Code that installs its own allocator usually frees everything at once, so
-// individual frees prove nothing. A tracking allocator changes no ownership.
+// Code that installs an arena usually frees everything at once. Finds the
+// procedures that do so and everything of the project they call. Passing on a
+// caller's allocator, or tracking one, changes no ownership.
 @(private = "file")
-replaces_context_allocator :: proc(p: ^Project) -> bool {
+procedures_under_own_allocator :: proc(p: ^Project) -> map[^Procedure]bool {
+	covered := make(map[^Procedure]bool)
+	pending := make([dynamic]^Procedure)
 	for file in p.files {
-		if file.class == .Test do continue
+		if file.semantics == nil do continue
 		for node in file.tree {
+			if node.owner == NO_NODE do continue
 			assign, is_assign := node.node.derived.(^ast.Assign_Stmt)
 			if !is_assign do continue
 			for left, i in assign.lhs {
-				selector, is_selector := left.derived.(^ast.Selector_Expr)
-				if !is_selector || selector.field.name != "allocator" do continue
-				if base, is_implicit := selector.expr.derived.(^ast.Implicit); !is_implicit || base.tok.kind != .Context do continue
-				if i < len(assign.rhs) && strings.contains(node_text(file, &assign.rhs[i].expr_base), "tracking") do continue
-				return true
+				if i < len(assign.rhs) && installs_allocator(file, left, assign.rhs[i]) do append(&pending, file.procs[node.owner])
 			}
 		}
 	}
-	return false
+	for len(pending) > 0 {
+		procedure := pop(&pending)
+		if covered[procedure] do continue
+		covered[procedure] = true
+		for site in calls_in_range(p, procedure.file, procedure.node, procedure.file.tree[procedure.node].end, procedure_index(procedure)) {
+			if site.target != nil do append(&pending, site.target)
+		}
+	}
+	return covered
+}
+
+@(private = "file")
+installs_allocator :: proc(file: ^Source_File, left, right: ^ast.Expr) -> bool {
+	selector, is_selector := left.derived.(^ast.Selector_Expr)
+	if !is_selector || selector.field.name != "allocator" do return false
+	base, is_implicit := selector.expr.derived.(^ast.Implicit)
+	if !is_implicit || base.tok.kind != .Context do return false
+	if is_temp_allocator(right) do return true
+	return call_of(right) != nil && !strings.contains(node_text(file, &right.expr_base), "tracking")
 }
 
 // The name of the procedure whose fresh memory a declaration receives from

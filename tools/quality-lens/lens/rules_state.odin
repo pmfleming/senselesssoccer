@@ -12,21 +12,22 @@ Global :: struct {
 	key:      Decl_Key,
 	decl:     ^ast.Value_Decl,
 	written:  bool,
-	writer:   string, // "file:procedure" of the first write
+	shared:   bool, // sliced: whoever receives the slice may write through it
+	writer:   string, // the procedure that first writes
 	unknown:  bool, // code that was not type-checked names it
 }
 
 rule_mutable_global :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
 	for global in package_globals(p) {
 		if !global.written do continue
-		report(p, rule, out, global.file, global.index, "%s is package-level state, written in %s", global.name, global.writer)
+		report(p, rule, out, global.file, global.index, "%s is package-level state, changed or handed out by address in %s", global.name, global.writer)
 	}
 	return
 }
 
 rule_global_never_written :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
 	for global in package_globals(p) {
-		if global.written || global.unknown || !is_plain_literal(global) do continue
+		if global.written || global.shared || global.unknown || !is_plain_literal(global) do continue
 		is_private := has_attribute(global.decl, "private")
 		if !global.file.pkg.program && !is_private do continue
 		report(p, rule, out, global.file, global.index, "%s is never written; @(rodata) would keep it that way", global.name)
@@ -76,7 +77,9 @@ package_globals :: proc(p: ^Project) -> []Global {
 			index := by_key[key] or_continue
 			global := &globals[index]
 			if global.written || key == {file.fullpath, ident.pos.offset} do continue
-			if !may_write(file, i, global.type) do continue
+			access := access_of(file, i, global.type)
+			if access == .Slice do global.shared = true
+			if access != .Write do continue
 			global.written = true
 			global.writer = file.procs[node.owner].name if node.owner != NO_NODE else file.path
 		}
@@ -92,10 +95,14 @@ inside_foreign_block :: proc(tree: []Tree_Node, index: int) -> bool {
 	return false
 }
 
-// Whether a use can change the variable: an assignment to it or a part of it,
-// its address, a slice of it, or its method called with `->`.
+Global_Access :: enum {
+	Read,
+	Slice,
+	Write, // an assignment to it or a part of it, its address, or a call with `->`
+}
+
 @(private = "file")
-may_write :: proc(file: ^Source_File, index: int, type: string) -> bool {
+access_of :: proc(file: ^Source_File, index: int, type: string) -> Global_Access {
 	through_reference := strings.has_prefix(type, "^") || strings.has_prefix(type, "[]") || strings.has_prefix(type, "[^]")
 	child, parent := index, file.tree[index].parent
 	inside := false
@@ -106,26 +113,26 @@ may_write :: proc(file: ^Source_File, index: int, type: string) -> bool {
 		case ^ast.Selector_Expr, ^ast.Deref_Expr:
 			inside = true
 		case ^ast.Index_Expr:
-			if &n.expr.expr_base != file.tree[child].node do return false
+			if &n.expr.expr_base != file.tree[child].node do return .Read
 			inside = true
 		case ^ast.Matrix_Index_Expr:
-			if &n.expr.expr_base != file.tree[child].node do return false
+			if &n.expr.expr_base != file.tree[child].node do return .Read
 			inside = true
 		case ^ast.Slice_Expr:
-			return &n.expr.expr_base == file.tree[child].node && !(inside && through_reference)
+			return .Slice if &n.expr.expr_base == file.tree[child].node && !(inside && through_reference) else .Read
 		case ^ast.Unary_Expr:
-			return n.op.kind == .And
+			return .Write if n.op.kind == .And else .Read
 		case ^ast.Selector_Call_Expr:
-			return true
+			return .Write
 		case ^ast.Assign_Stmt:
-			for left in n.lhs do if &left.expr_base == file.tree[child].node do return true
-			return false
+			for left in n.lhs do if &left.expr_base == file.tree[child].node do return .Write
+			return .Read
 		case:
-			return false
+			return .Read
 		}
 		child, parent = parent, file.tree[parent].parent
 	}
-	return false
+	return .Read
 }
 
 // @(rodata) needs a value the compiler can lay out in advance.

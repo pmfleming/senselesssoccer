@@ -19,7 +19,7 @@ FIXED := [2]int{1, 2}
 
 counter: int // want: odin.state.mutable-global
 table := [2]int{1, 2} // want: odin.state.mutable-global
-shared := [2]int{1, 2} // want: odin.state.mutable-global
+shared := [2]int{1, 2} // only sliced: nothing is known
 by_reference := [2]int{1, 2} // want: odin.state.mutable-global
 seeded := seed() // set at start-up, @(rodata) is impossible
 unset: int

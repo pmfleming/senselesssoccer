@@ -21,7 +21,7 @@ Rule :: struct {
 	rationale: string,
 	source:    string,
 	limits:    string, // what it knowingly misses or gets wrong
-	// Returns why it gave up on the whole project, if it did.
+	// Returns what it skipped in files it otherwise covers, if anything.
 	run:       proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string),
 }
 
@@ -76,8 +76,8 @@ run_rules :: proc(p: ^Project, findings: ^[dynamic]Finding, results: ^[dynamic]R
 		abstained := rule.run(p, &rule, findings)
 		result.findings = len(findings) - before
 		switch {
-		case abstained != "":
-			result.status, result.reason, result.files_evaluated = "not_evaluated", abstained, 0
+		case result.files_evaluated > 0 && abstained != "":
+			result.status, result.reason = "partial", abstained
 		case result.files_evaluated == result.files_total:
 			result.status = "evaluated"
 		case result.files_evaluated == 0:
