@@ -300,8 +300,7 @@ do_pass :: proc(g: ^Game, by: int) {
 }
 
 // Ten updates after a kick the stick moves the ball's destination [S].
-aftertouch :: proc(g: ^Game, dir: int) {
-	b := &g.ball
+aftertouch :: proc(b: ^Ball, dir: int) {
 	if b.kind == .None do return
 	rel := (dir - b.kick_dir + 8) % 8 if dir >= 0 else -1
 	if b.spin == 0 {
@@ -554,7 +553,7 @@ update_keeper :: proc(g: ^Game, i: int) {
 	in_box := abs(p.pos.x - CX) < 143 && abs(p.pos.y - own_y) < 87
 	if in_box && p.lock == 0 && b.z <= 17 && abs(b.pos.x - p.pos.x) <= reach && abs(b.pos.y - p.pos.y) <= 8 && p.state != .Down {
 		fast := b.speed > 1500
-		if (!fast && rnd(g, 16) < 12) || rnd(g, 16) < 5 + sk { // [S] catch chance 5..12 of 16
+		if rnd(g, 16) < (sk + 1 if fast else sk + 7) { // [S] range is 5 to 12 of 16
 			begin_restart(g, .Keeper, p.team, p.pos)
 			p.state, p.z = .Normal, 0
 			return
@@ -679,7 +678,7 @@ team_turn :: proc(g: ^Game, team: int, human: Input) {
 	if g.phase == .Play do pick_controlled(g, team)
 	if t.cpu do in_ = ai_input(g, team)
 
-	if g.ball.by_team == team && g.phase == .Play do aftertouch(g, in_.dir)
+	if g.ball.by_team == team && g.phase == .Play do aftertouch(&g.ball, in_.dir)
 
 	// Fire timing: up to 4 held updates then release = pass, 5th = kick [S].
 	pressed, tap, kick := false, false, false
@@ -776,6 +775,32 @@ press :: proc(g: ^Game, team: int) {
 	if best >= 0 do g.players[best].dest = intercept(g, &g.players[best])
 }
 
+// Look ahead through the real ball physics: which direction and bend ends
+// inside the posts, furthest from the keeper?
+pick_shot :: proc(g: ^Game, by, toward: int, line: f32) -> (dir, spin: int, ok: bool) {
+	keeper := g.players[(1 - g.players[by].team) * 11].pos.x
+	best: f32 = -1
+	for k in -1 ..= 1 do for s in -1 ..= 1 {
+		q := (toward + k + 8) % 8
+		b := g.ball
+		b.pos += DIRS[q] * 18 // he keeps running until the kick threshold
+		b.dest = b.pos + DIRS[q] * 1000
+		b.speed, b.z, b.vz = 2208, 0, 1.25
+		b.kind, b.after, b.kick_dir, b.spin = .Kick, 0, q, 0
+		for i in 0 ..< 90 {
+			if i & 1 == 1 do aftertouch(&b, (q + 2 * s + 8) % 8 if s != 0 else -1)
+			was := b.pos
+			step_ball_motion(&b)
+			if (was.y - line) * (b.pos.y - line) > 0 do continue
+			if b.pos.x > GOAL_L - 5 && b.pos.x < GOAL_R + 5 && b.z < BAR_Z + 2 {
+				if gap := abs(b.pos.x - keeper); gap > best { best, dir, spin, ok = gap, q, s, true }
+			}
+			break
+		}
+	}
+	return
+}
+
 // The computer is a virtual joystick: it uses the same passes, kicks, tackles
 // and aftertouch as the human [S].
 ai_input :: proc(g: ^Game, team: int) -> Input {
@@ -819,14 +844,12 @@ ai_input :: proc(g: ^Game, team: int) -> Input {
 	v := goal - b.pos
 	d := v.x * v.x + v.y * v.y
 	dir := dir_of(v)
-	err := math.atan2(linalg.cross(DIRS[dir], v), linalg.dot(DIRS[dir], v))
-	if d < 28800 { // [S]
-		tol: f32 = 0.9 if d <= 3200 else 0.37
-		if abs(err) < tol && (d < 12800 || rnd(g, 8) == 0) {
-			t.ai_timer = 10
-			t.ai_spin = 0 if abs(err) < 0.09 else 1 if err > 0 else -1
-			if rnd(g, 3) == 0 do t.ai_spin = rnd(g, 3) - 1 // not a machine
-			return {dir, true}
+	if d < 28800 && (d < 12800 || rnd(g, 3) == 0) { // [S]
+		if aim, spin, ok := pick_shot(g, t.controlled, dir, goal.y); ok {
+			t.ai_timer, t.ai_spin = 10, spin
+			// Poorer finishers misjudge the bend more often.
+			if rnd(g, 16) < 7 - data(c).skills.finishing do t.ai_spin = rnd(g, 3) - 1
+			return {aim, true}
 		}
 	}
 	nearest := f32(1e9)
