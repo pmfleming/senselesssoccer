@@ -79,6 +79,7 @@
 		},
 	},
 
+	// Limits are the design's, not what today's build happens to reach.
 	promises: [
 		{
 			id: "smooth", says: "The match never stutters",
@@ -90,6 +91,38 @@
 				{scenario: "play_half", metric: "frames.missed", max: 0},
 				{scenario: "play_kitty", metric: "work.p99_ms", max: 5},
 				{scenario: "play_kitty", metric: "frames.missed", max: 0},
+			],
+		},
+		{
+			id: "steady_memory", says: "A long match runs like a short one",
+			gates: [
+				{scenario: "play_octant", metric: "heap.allocs", max: 0},
+				{scenario: "play_half", metric: "heap.allocs", max: 0},
+				{scenario: "play_kitty", metric: "heap.allocs", max: 0},
+				{scenario: "simulation", metric: "heap.allocs", max: 0},
+			],
+		},
+		{
+			id: "same_match", says: "Faster code plays the same match",
+			gates: [
+				// Fill in the value this gate reports, and change it only together
+				// with a deliberate change to the simulation.
+				{scenario: "simulation", metric: "digest", equals: ""},
+				{scenario: "simulation", metric: "sim.ticks_per_second", min: 100000, why: "2000 times real time, so that 60 matches can be tested in seconds"},
+			],
+		},
+		{
+			id: "responsive", says: "A key press shows in the next frame",
+			gates: [
+				{scenario: "input", metric: "latency.p95_ms", max: 25, why: "one tick of waiting and a quarter tick of work; to the program's output, not to the eye"},
+			],
+		},
+		{
+			id: "light_output", says: "The terminal keeps up",
+			gates: [
+				{scenario: "play_octant", metric: "output.p99_bytes", max: 20000},
+				{scenario: "terminal_octant", metric: "phase.consume.p95_ms", max: 5},
+				{scenario: "terminal_kitty", metric: "phase.consume.p95_ms", max: 5},
 			],
 		},
 	],

@@ -165,3 +165,17 @@ configuration_mistakes_are_reported :: proc(t: ^testing.T) {
 		testing.expectf(t, p != "", "accepted %v", mistake)
 	}
 }
+
+@(test)
+rplens_receives_a_complete_stream :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	l := Launch{digest = "abc"}
+	l.metrics["work.p99_ms"] = 1.5
+	l.metrics["phase.draw.p50_ms"] = 0.5
+	lines := strings.split(strings.trim_space(rplens_events(l, 42, 1)), "\n")
+	if !testing.expect_value(t, len(lines), 4) do return
+	expect(t, lines[0], `{"event":"header","schema_version":1,"process_id":42,"clock":"process_monotonic_ns"}`)
+	testing.expect(t, strings.contains(lines[1], `"metric":"frame.phase.draw.p50_ms"`))
+	testing.expect(t, strings.contains(lines[2], `"value":1.5`) && strings.contains(lines[2], `"unit":"ms"`))
+	testing.expect(t, strings.contains(lines[3], `"event_count":3`) && strings.contains(lines[3], sha256(transmute([]u8)string("abc"))))
+}

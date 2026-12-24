@@ -1,0 +1,37 @@
+# Compares two builds with the Rust Performance Lens: it launches them in
+# random pairs, and refuses the comparison if their results differ.
+#   rplens --config rplens.toml experiment simulation --baseline before --candidate after
+# Place this in the game's directory, with both builds as build/before and
+# build/after, and oplens on the PATH.
+schema_version = 1
+project_name = "senselesssoccer"
+project_root = "."
+output_dir = "build/rplens"
+
+[scenarios.simulation]
+command = ["oplens", "bridge", "--config", "../odin-performance-lens/examples/senselesssoccer.json5", "--scenario", "simulation", "--exe", "build/{variant}"]
+launches = 12
+warmups = 1
+work_unit = "launch"
+endpoint = "oplens.launch"
+validation = "probe"
+require_probes = true
+objective = "sim.ns_per_tick"
+practical_change_percent = 5.0
+hypothesis = "The same match, computed in less time."
+[scenarios.simulation.variants.before]
+[scenarios.simulation.variants.after]
+
+[scenarios.octant]
+command = ["oplens", "bridge", "--config", "../odin-performance-lens/examples/senselesssoccer.json5", "--scenario", "flood_octant", "--exe", "build/{variant}"]
+launches = 12
+warmups = 1
+work_unit = "launch"
+endpoint = "oplens.launch"
+validation = "probe"
+require_probes = true
+objective = "work.p50_ms"
+practical_change_percent = 5.0
+hypothesis = "The same bytes, written in less time."
+[scenarios.octant.variants.before]
+[scenarios.octant.variants.after]

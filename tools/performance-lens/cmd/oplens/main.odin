@@ -13,6 +13,8 @@ HELP :: `oplens: speed review for interactive Odin programs
       Launch the scenarios, keep the evidence, judge the promises.
   oplens check RUN_DIR --config FILE [--all]
       Judge evidence that was collected earlier against the configuration.
+  oplens bridge --config FILE --scenario NAME [--exe FILE]
+      Measure once and report to rplens, which compares two builds.
   oplens advise --config FILE
       Point out heap allocation in the source on the per-frame path. Advice
       only: always exits with 0 if the source could be read.
@@ -35,7 +37,7 @@ fatal :: proc(text: string, args: ..any) -> ! {
 }
 
 Options :: struct {
-	config, out: string,
+	config, out, exe: string,
 	scenarios:   [dynamic]string,
 	all:         bool,
 	rest:        [dynamic]string,
@@ -50,6 +52,7 @@ parse_options :: proc(args: []string) -> (o: Options) {
 		}
 		switch args[i] {
 		case "--config": o.config = value(args, &i)
+		case "--exe": o.exe = value(args, &i)
 		case "--out": o.out = value(args, &i)
 		case "--scenario": append(&o.scenarios, value(args, &i))
 		case "--all": o.all = true
@@ -140,6 +143,7 @@ main :: proc() {
 	switch os.args[1] {
 	case "measure": os.exit(command_measure(o))
 	case "check": os.exit(command_check(o))
+	case "bridge": os.exit(command_bridge(o))
 	case "replay": os.exit(command_replay(o)) // runs inside the terminal
 	case "advise": os.exit(command_advise(o))
 	case "doctor": os.exit(command_doctor(o))

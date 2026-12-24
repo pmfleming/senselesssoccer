@@ -76,6 +76,10 @@ check "judging again" 0 "[pass] p" build/oplens check "$work/kept" --config "$ke
 stricter=$(promise "{scenario: 'steady', metric: 'frames.count', max: 5}")
 check "judging again, stricter" 2 "[FAIL] p" build/oplens check "$work/kept" --config "$stricter"
 
+mkdir "$work/probes"
+check "a report to rplens" 0 "$digest" env RPLENS_PROBE_DIR="$work/probes" build/oplens bridge --config "$kept" --scenario steady
+check "a comparison without a digest" 1 "declares no digest" env RPLENS_PROBE_DIR="$work/probes" build/oplens bridge --config "$kept" --scenario slow
+
 nothing_left() { ! { nm build/loop-off; strings build/loop-off; } | grep -i oplens; }
 check "disabled probes leave nothing behind" 0 "" nothing_left
 
