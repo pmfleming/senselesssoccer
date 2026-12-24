@@ -29,10 +29,13 @@ rule_discarded_error :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -
 }
 
 // Writers are mostly memory, which cannot fail, and there is rarely anything
-// left to do when closing fails. Reporting these drowned the rest in core.
+// left to do when giving something back fails. Reporting these drowned the rest in core.
 @(private = "file")
 is_conventionally_dropped :: proc(entity: ^tf.Entity) -> bool {
-	return entity.name == "close" || (entity.pkg == "io" && strings.has_prefix(entity.name, "write"))
+	switch entity.name {
+	case "close", "munmap", "shm_unlink": return true
+	}
+	return entity.pkg == "io" && strings.has_prefix(entity.name, "write")
 }
 
 @(private = "file")

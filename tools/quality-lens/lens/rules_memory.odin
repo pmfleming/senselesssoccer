@@ -56,6 +56,8 @@ procedures_under_own_allocator :: proc(p: ^Project) -> map[^Procedure]bool {
 			}
 		}
 	}
+	// Whoever calls through a procedure value may be one of those callers.
+	if len(pending) > 0 do append(&pending, ..procedures_used_as_values(p))
 	for len(pending) > 0 {
 		procedure := pop(&pending)
 		if covered[procedure] do continue

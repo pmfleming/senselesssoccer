@@ -2,6 +2,18 @@ package replaced_allocator
 
 import "core:mem/virtual"
 
+Command :: struct {
+	run: proc(n: int) -> int,
+}
+
+through_a_table :: proc(n: int) -> int {
+	scratch := make([]int, n)
+	return scratch[0]
+}
+
+@(rodata)
+COMMANDS := [?]Command{{run = through_a_table}}
+
 main :: proc() {
 	arena: virtual.Arena
 	context.allocator = virtual.arena_allocator(&arena)

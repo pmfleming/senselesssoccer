@@ -1,0 +1,12 @@
+// This project measured by itself.
+{
+	version: 1,
+	output_dir: "build/self",
+	// The fixtures are wrong on purpose.
+	exclude: ["tests/fixtures", "tests/fixtures/**"],
+	gates: {
+		format: "off",
+		test: "required",
+		test_sanitized: "optional",
+	},
+}

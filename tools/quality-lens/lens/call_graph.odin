@@ -58,3 +58,35 @@ procedure_index :: proc(procedure: ^Procedure) -> int {
 	for candidate, i in procedure.file.procs do if candidate == procedure do return i
 	return NO_NODE
 }
+
+// Procedures that are stored or passed on rather than called by name. Their
+// callers cannot be followed.
+procedures_used_as_values :: proc(p: ^Project) -> []^Procedure {
+	found := make([dynamic]^Procedure)
+	for file in p.files {
+		if file.semantics == nil do continue
+		for node, i in file.tree {
+			ident, is_ident := node.node.derived.(^ast.Ident)
+			if !is_ident || is_callee(file, i) do continue
+			entity := entity_at(file, ident.pos.offset)
+			if entity == nil || entity.kind != .Procedure || entity.offset == ident.pos.offset do continue
+			key := entity_key(file, entity) or_continue
+			if target := p.proc_by_decl[key]; target != nil do append(&found, target)
+		}
+	}
+	return found[:]
+}
+
+@(private = "file")
+is_callee :: proc(file: ^Source_File, index: int) -> bool {
+	child, parent := index, file.tree[index].parent
+	for parent != NO_NODE {
+		#partial switch node in file.tree[parent].node.derived {
+		case ^ast.Selector_Expr:
+		case ^ast.Call_Expr: return &node.expr.expr_base == file.tree[child].node
+		case: return false
+		}
+		child, parent = parent, file.tree[parent].parent
+	}
+	return false
+}

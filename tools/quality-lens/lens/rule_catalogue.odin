@@ -8,7 +8,7 @@ RULES := [?]Rule {
 		summary = "A call's error result is dropped without being acknowledged.",
 		rationale = "Odin has no exceptions, so an error that is not looked at is lost. Handle it, propagate it with or_return, or write `_ =` to show that dropping it is a decision.",
 		source = "https://odin-lang.org/docs/overview/#or_return-operator",
-		limits = "Looks at the last result's type: names ending in Error, Err or Errno, and core:sys/posix `result`. Dropped `ok` booleans, C-style -1 results and Allocator_Error are not reported, nor are procedures named close and the write procedures of core:io, whose errors are dropped by convention. Calls directly under `defer` are not reported, because there is nobody left to tell.",
+		limits = "Looks at the last result's type: names ending in Error, Err or Errno, and core:sys/posix `result`. Dropped `ok` booleans, C-style -1 results and Allocator_Error are not reported, nor are procedures that give something back (close, munmap, shm_unlink) and the write procedures of core:io, whose errors are dropped by convention. Calls directly under `defer` are not reported, because there is nobody left to tell.",
 		run = rule_discarded_error,
 	},
 	{
