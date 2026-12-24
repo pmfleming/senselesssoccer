@@ -149,8 +149,10 @@ load_config :: proc(path: string) -> (c: Config, problem: string) {
 	if err != nil do return c, fmt.tprintf("cannot read %s: %v", path, err)
 	c, problem = parse_config(text)
 	if problem != "" do return c, fmt.tprintf("%s: %s", path, problem)
-	absolute, _ := filepath.abs(path, context.allocator)
-	c.root, _ = filepath.join({filepath.dir(absolute), c.root})
+	if !filepath.is_abs(c.root) {
+		absolute, _ := filepath.abs(path, context.allocator)
+		c.root, _ = filepath.join({filepath.dir(absolute), c.root})
+	}
 	if !os.is_dir(c.root) do return c, fmt.tprintf("root %s is not a directory", c.root)
 	if !filepath.is_abs(c.output) do c.output, _ = filepath.join({c.root, c.output})
 	return c, ""

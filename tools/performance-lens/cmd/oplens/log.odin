@@ -176,7 +176,7 @@ measure_frames :: proc(log: Log, warmup: int, deadline_ms: f64) -> (m: map[strin
 	m["heap.allocs"] = f64(total.heap_allocs)
 	m["heap.bytes"] = f64(total.heap_bytes)
 	m["heap.frames"] = f64(allocating)
-	m["heap.max_per_frame"] = f64(heap_most)
+	m["heap.most_per_frame"] = f64(heap_most)
 	m["os.preempted"] = f64(total.preempted)
 	m["os.faults_per_frame"] = f64(total.faults) / f64(len(frames))
 	m["os.run_delay_ms"] = f64(log.run_delay_ns) / MS

@@ -1,0 +1,24 @@
+// The fixture loop, measured with known answers.
+{
+	schema: 1,
+	project: "fixture",
+	root: "..",
+	deadline_ms: 0.5,
+	// These tests are about the lens, not about the machine they run on.
+	quiet: {max_cpu_pressure: 100, max_slowdown: 1000},
+	scenarios: {
+		steady: {command: ["build/loop", "700", "50"], launches: 3, warmup_frames: 20, digest: "Probe"},
+		allocating: {command: ["build/loop", "200", "50", "10"], launches: 1, warmup_frames: 20},
+		slow: {command: ["build/loop", "200", "50", "0", "20"], launches: 3, warmup_frames: 20},
+		salted: {command: ["build/loop", "700", "50", "0", "0", "1"], launches: 1, warmup_frames: 20, digest: "Probe"},
+		unprobed: {command: ["build/loop-off", "20"], launches: 1},
+		missing: {command: ["build/nothing"], launches: 1},
+	},
+	promises: [
+		{id: "smooth", says: "every frame is ready in time", gates: [
+			{scenario: "steady", metric: "work.p99_ms", max: 0.5},
+			{scenario: "steady", metric: "heap.allocs", max: 0},
+			{scenario: "steady", metric: "digest", equals: "DIGEST"},
+		]},
+	],
+}

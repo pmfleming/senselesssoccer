@@ -214,6 +214,8 @@ _finish :: proc() {
 	b := strings.builder_make(0, 256 * (state.count + 16))
 	fmt.sbprintf(&b, "oplens-log\t%d\n", LOG_VERSION)
 	strings.write_string(&b, strings.to_string(state.notes))
+	// An unoptimised build measured by accident is the commonest false result.
+	fmt.sbprintf(&b, "note\tbuild\t%v%s%s\n", ODIN_OPTIMIZATION_MODE, ", debug" if ODIN_DEBUG else "", ", no bounds checks" if ODIN_NO_BOUNDS_CHECK else "")
 	fmt.sbprintf(&b, "cost\t%d\n", _cost())
 	// Time spent runnable but not running, for the whole process.
 	if stat, err := os.read_entire_file("/proc/self/schedstat", context.allocator); err == nil {
