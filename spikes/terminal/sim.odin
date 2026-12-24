@@ -89,7 +89,7 @@ Team :: struct {
 	held:       int, // updates fire has been held; -1 once used
 	buffer:     int, // updates a tap waits for the ball to arrive
 	idle_slot:  int,
-	ai_dir, ai_timer, ai_spin: int,
+	ai_dir, ai_timer, ai_spin, ai_aim: int,
 }
 
 Game :: struct {
@@ -612,7 +612,7 @@ update_keeper :: proc(g: ^Game, i: int) {
 				dx := x - p.pos.x
 				if abs(dx) > 7 && t < 13 && abs(dx) < 24 /* [S] save distance */ {
 					p.state, p.timer = .Dive, 45
-					p.vel = {clamp(dx / max(t, 1) * 1.5, -KEEPER_DIVE[sk], KEEPER_DIVE[sk]), 0}
+					p.vel = {clamp(dx / max(t, 1) * 1.1, -KEEPER_DIVE[sk], KEEPER_DIVE[sk]), 0}
 					p.z = clamp(b.z, 0, 9)
 					p.facing = 2 if dx > 0 else 6
 					return
@@ -694,7 +694,7 @@ update_possession :: proc(g: ^Game) {
 
 // ---------------------------------------------------------------- team turn
 
-pick_controlled :: proc(g: ^Game, team: int) {
+pick_controlled :: proc(g: ^Game, team: int, fire: bool) {
 	t := &g.teams[team]
 	if t.switch_lock > 0 do t.switch_lock -= 1
 	if g.owner >= 0 && g.players[g.owner].team == team {
@@ -703,6 +703,8 @@ pick_controlled :: proc(g: ^Game, team: int) {
 	}
 	if g.ball.by_team == team && g.ball.kind != .None && t.receiver < 0 do return // still steering my kick
 	cur := &g.players[t.controlled]
+	// Never swap players under a pressed button: the tackle is his.
+	if fire && cur.state == .Normal && cur.slot != 0 && dist2(cur.pos, g.ball.pos) <= 2450 do return
 	if t.switch_lock > 0 && cur.state == .Normal && cur.slot != 0 do return
 	best, bd := -1, f32(1e9)
 	for i in team * 11 + 1 ..< team * 11 + 11 {
@@ -722,7 +724,7 @@ pick_controlled :: proc(g: ^Game, team: int) {
 team_turn :: proc(g: ^Game, team: int, human: Input) {
 	t := &g.teams[team]
 	in_ := human
-	if g.phase == .Play do pick_controlled(g, team)
+	if g.phase == .Play do pick_controlled(g, team, human.fire)
 	if t.cpu do in_ = ai_input(g, team)
 
 	if g.ball.by_team == team && g.phase == .Play do aftertouch(&g.ball, in_.dir)
@@ -794,7 +796,7 @@ team_turn :: proc(g: ^Game, team: int, human: Input) {
 	} else if pressed && d <= 2450 && g.ball.by != t.controlled { // [S] range
 		// No direction held: go for the ball rather than ignore the press.
 		dir := in_.dir if in_.dir >= 0 else dir_of(b.pos - c.pos)
-		theirs := g.owner >= 0 ? g.players[g.owner].team != team : b.by_team != team && d > 300
+		theirs := g.owner >= 0 ? g.players[g.owner].team != team : b.by_team != team
 		if b.z > 8 && b.z < 22 {
 			start_header(g, t.controlled, dir)
 			t.held = -1
@@ -849,7 +851,7 @@ pick_shot :: proc(g: ^Game, by, toward: int, line: f32) -> (dir, spin: int, ok: 
 	for k in -1 ..= 1 do for s in -1 ..= 1 {
 		q := (toward + k + 8) % 8
 		b := g.ball
-		b.pos += DIRS[q] * 18 // he keeps running until the kick threshold
+		b.pos += DIRS[g.players[by].facing] * 18 // he runs on until the kick threshold
 		b.dest = b.pos + DIRS[q] * 1000
 		b.speed, b.z, b.vz = 2208, 0, 1.25
 		b.kind, b.after, b.kick_dir, b.spin = .Kick, 0, q, 0
@@ -906,13 +908,13 @@ ai_input :: proc(g: ^Game, team: int) -> Input {
 	}
 
 	// On the ball.
-	if t.held > 0 do return {c.facing, t.ai_timer > 0} // holding for a shot, or releasing a pass
+	if t.held > 0 do return {t.ai_aim, t.ai_timer > 0} // holding for a shot, or releasing a pass
 	v := goal - b.pos
 	d := v.x * v.x + v.y * v.y
 	dir := dir_of(v)
 	if d < 28800 && (d < 12800 || rnd(g, 3) == 0) { // [S]
 		if aim, spin, ok := pick_shot(g, t.controlled, dir, goal.y); ok {
-			t.ai_timer, t.ai_spin = 10, spin
+			t.ai_timer, t.ai_spin, t.ai_aim = 10, spin, aim
 			// Poorer finishers misjudge the bend more often.
 			if rnd(g, 16) < 7 - data(c).skills.finishing do t.ai_spin = rnd(g, 3) - 1
 			return {aim, true}
@@ -934,8 +936,7 @@ ai_input :: proc(g: ^Game, team: int) -> Input {
 			if s > bs { best, bs = k, s }
 		}
 		if best >= 0 {
-			t.ai_timer, t.ai_spin = 0, 0
-			c.facing = best
+			t.ai_timer, t.ai_spin, t.ai_aim = 0, 0, best
 			return {best, true}
 		}
 	}

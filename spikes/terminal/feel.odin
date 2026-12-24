@@ -13,7 +13,7 @@ Feel :: struct {
 	delay:         [Press_Kind]int, // frames from press to effect, summed
 	reached:       int, // passes first touched by a team-mate
 	lost:          int, // passes first touched by the other side
-	slides, won, missed, felled: int,
+	slides, won: int,
 	spells, spell_frames: int, // possession by the human's controlled player
 	lost_touch:    int, // dribble ended with nobody taking the ball
 	goals, against: int,
@@ -80,7 +80,7 @@ feel_report :: proc(matches: int) {
 				since += 1
 				done := false
 				if kind == .Tackle {
-					for i in 1 ..< 11 do if g.players[i].state == .Slide && g.players[i].speed > 1500 do done = true
+					done = g.event_age[0] <= 1 && (g.event[0] == .Slide || g.event[0] == .Tackle_Won || g.event[0] == .Header)
 					if done do f.slides += 1
 				} else {
 					done = b.kind != .None && b.by_team == 0 && b.after <= 1 && (launched == .None || by != b.by)
@@ -100,6 +100,7 @@ feel_report :: proc(matches: int) {
 					why[fmt.tprintf("%v: %s", kind, cause)] += 1
 				}
 			}
+			if g.event[0] == .Tackle_Won && g.event_age[0] == 0 do f.won += 1
 			if pass_open && g.owner >= 0 {
 				if g.owner < 11 do f.reached += 1
 				else do f.lost += 1
@@ -120,6 +121,7 @@ feel_report :: proc(matches: int) {
 	}
 	for k, v in why do fmt.printfln("    %-60s %d", k, v)
 	fmt.printfln("passes reaching a team-mate %d, intercepted %d", f.reached, f.lost)
+	fmt.printfln("slides %d, won the ball %d", f.slides, f.won)
 	fmt.printfln("possession spells %.1f per match, mean %.2f s, ended with the ball just running away %.1f", f64(f.spells) / n, f64(f.spell_frames) / f64(max(f.spells, 1)) / HZ, f64(f.lost_touch) / n)
 	fmt.printfln("goals for %.2f, against %.2f", f64(f.goals) / n, f64(f.against) / n)
 }
