@@ -5,16 +5,20 @@ set -u
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-failures=0
 
+# Checks do not depend on each other, so they run side by side; six at a time
+# leaves most of this machine's processors free, and timings stay honest.
 check() { # name, wanted exit code, wanted text, command...
+	while [ "$(jobs -rp | wc -l)" -ge 6 ]; do wait -n; done
+	check_now "$@" >"$(mktemp "$work/result.XXXX")" &
+}
+check_now() {
 	local name=$1 code=$2 text=$3; shift 3
 	local output; output=$("$@" 2>&1 </dev/null); local got=$?
 	if [ $got -eq "$code" ] && grep -qF -- "$text" <<<"$output"; then
 		echo "ok    $name"
 	else
 		echo "FAIL  $name: exit $got, wanted $code and '$text'"; echo "$output" | tail -30
-		failures=$((failures + 1))
 	fi
 }
 
@@ -27,9 +31,13 @@ promise() { # gates -> path of a configuration with only that promise
 measure() { build/oplens measure --config "$(promise "$2")" --scenario "$1"; }
 
 mkdir -p build
-odin build cmd/oplens -o:speed -vet -out:build/oplens || exit 1
-odin build tests/loop -o:speed -vet -define:OPLENS=true -out:build/loop || exit 1
-odin build tests/loop -o:speed -vet -out:build/loop-off || exit 1
+build() { odin build "$@" -o:speed -vet || echo "$1" >>"$work/broken"; }
+build cmd/oplens -out:build/oplens &
+build tests/loop -define:OPLENS=true -out:build/loop &
+build tests/tty -define:OPLENS=true -out:build/tty &
+build tests/loop -out:build/loop-off &
+wait
+[ -e "$work/broken" ] && { echo "does not build:"; cat "$work/broken"; exit 1; }
 
 # The digest the fixture must have, computed once from the program itself.
 OPLENS_LOG=$work/log build/loop 700 50
@@ -47,16 +55,23 @@ check "a program that is not built" 4 "not run" measure missing "{scenario: 'mis
 check "a gate that was not selected" 4 "PARTIAL" measure steady "{scenario: 'steady', metric: 'heap.allocs', max: 0}, {scenario: 'slow', metric: 'heap.allocs', max: 0}"
 check "a misspelt setting" 1 "unknown setting" measure steady "{scenario: 'steady', metric: 'heap.allocs', maximum: 0}"
 
+check "a terminal program, counted" 0 "[pass] p" measure terminal \
+	"{scenario: 'terminal', metric: 'pty.frames', min: 300, max: 300}, {scenario: 'terminal', metric: 'output.max_bytes', max: 28, min: 28}, {scenario: 'terminal', metric: 'pty.shared_images', min: 1}"
+# The fixture draws every 10 ms, so an answer takes 0 to 10 ms, or 30 more.
+check "a quick answer to input" 0 "[pass] p" measure quick "{scenario: 'quick', metric: 'latency.p50_ms', min: 3, max: 8}"
+check "a slow answer to input" 0 "[pass] p" measure sluggish "{scenario: 'sluggish', metric: 'latency.p50_ms', min: 32, max: 40}"
+check "no answer to input" 4 "only 0 of 100 inputs were answered" measure deaf "{scenario: 'deaf', metric: 'latency.p50_ms', max: 50}"
+
 kept=$(promise "{scenario: 'steady', metric: 'heap.allocs', max: 0}")
 build/oplens measure --config "$kept" --scenario steady --out "$work/kept" >/dev/null 2>&1
 check "judging again" 0 "[pass] p" build/oplens check "$work/kept" --config "$kept"
 stricter=$(promise "{scenario: 'steady', metric: 'frames.count', max: 5}")
 check "judging again, stricter" 2 "[FAIL] p" build/oplens check "$work/kept" --config "$stricter"
 
-if nm build/loop-off | grep -qi oplens || strings build/loop-off | grep -qi oplens_; then
-	echo "FAIL  disabled probes left something behind"; failures=$((failures + 1))
-else
-	echo "ok    disabled probes leave nothing behind"
-fi
+nothing_left() { ! { nm build/loop-off; strings build/loop-off; } | grep -i oplens; }
+check "disabled probes leave nothing behind" 0 "" nothing_left
 
-[ $failures -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }
+wait
+cat "$work"/result.*
+failures=$(cat "$work"/result.* | grep -c '^FAIL')
+[ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

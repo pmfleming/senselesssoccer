@@ -57,10 +57,15 @@ launch :: proc(c: Config, id: string, s: Scenario, program, run_dir: string, n: 
 
 	l.conditions.load_before = load_average()
 	control := control_ms()
+	output_digest: string
 	stalled, begun := cpu_stall_us(), time.tick_now()
 	switch s.kind {
 	case .Headless: l.problem = run_headless(s, program, c.root, dir, env)
-	case .Pty, .Latency, .Terminal, .Replay: l.problem = "not supported yet"
+	case .Pty, .Latency:
+		screen: Screen
+		screen, l.problem = run_pty(s, program, c.root, dir, env, &l)
+		output_digest = fmt.aprintf("%016x", screen.hash)
+	case .Terminal, .Replay: l.problem = "not supported yet"
 	}
 	elapsed := time.duration_microseconds(time.tick_since(begun))
 	l.conditions.cpu_pressure = 100 * f64(cpu_stall_us() - stalled) / max(elapsed, 1)
@@ -78,7 +83,11 @@ launch :: proc(c: Config, id: string, s: Scenario, program, run_dir: string, n: 
 	metrics, l.problem = measure_frames(log, s.warmup_frames, c.deadline_ms)
 	for k, v in l.metrics do metrics[k] = v
 	l.metrics, l.notes, l.sites = metrics, log.notes, log.sites
-	if s.digest == .Probe do l.digest = log.digest
+	switch s.digest {
+	case .None:
+	case .Probe: l.digest = log.digest
+	case .Output: l.digest = output_digest
+	}
 	return
 }
 

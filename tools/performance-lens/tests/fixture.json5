@@ -12,6 +12,10 @@
 		slow: {command: ["build/loop", "200", "50", "0", "20"], launches: 3, warmup_frames: 20},
 		salted: {command: ["build/loop", "700", "50", "0", "0", "1"], launches: 1, warmup_frames: 20, digest: "Probe"},
 		unprobed: {command: ["build/loop-off", "20"], launches: 1},
+		terminal: {kind: "Pty", command: ["build/tty", "0", "300"], launches: 3, warmup_frames: 20, digest: "Output"},
+		quick: {kind: "Latency", command: ["build/tty"], launches: 3, samples: 40, send: "p", expect: "PAUSED", reset: "p", quit: "q"},
+		sluggish: {kind: "Latency", command: ["build/tty", "3"], launches: 3, samples: 20, send: "p", expect: "PAUSED", reset: "p", quit: "q"},
+		deaf: {kind: "Latency", command: ["build/tty"], launches: 1, send: "x", expect: "PAUSED", reset: "x", quit: "q"},
 		missing: {command: ["build/nothing"], launches: 1},
 	},
 	promises: [

@@ -98,12 +98,14 @@ percentile :: proc(sorted: []f64, p: f64) -> f64 {
 
 // A 99th percentile with fewer than five values above it is only the maximum
 // under another name.
+P95_MIN :: 100
 P99_MIN :: 500
 
 add_spread :: proc(m: ^map[string]f64, name, unit: string, values: []f64) {
 	if len(values) == 0 do return
 	slice.sort(values)
 	m[fmt.aprintf("%s.p50%s", name, unit)] = percentile(values, 50)
+	if len(values) >= P95_MIN do m[fmt.aprintf("%s.p95%s", name, unit)] = percentile(values, 95)
 	if len(values) >= P99_MIN do m[fmt.aprintf("%s.p99%s", name, unit)] = percentile(values, 99)
 	m[fmt.aprintf("%s.max%s", name, unit)] = values[len(values) - 1]
 }

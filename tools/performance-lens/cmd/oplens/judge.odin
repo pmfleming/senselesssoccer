@@ -80,7 +80,7 @@ judge_gate :: proc(g: Gate, r: Result, planned: int) -> (v: Verdict) {
 	noise := ""
 	for l in r.launches {
 		value, found := l.metrics[g.metric]
-		if !found do return {gate = g, outcome = .Incomplete, reason = fmt.tprintf("not measured%s", " (a p99 needs 500 values)" if strings.contains(g.metric, ".p99") else "")}
+		if !found do return {gate = g, outcome = .Incomplete, reason = fmt.tprintf("not measured%s", " (a p99 needs 500 values)" if strings.contains(g.metric, ".p99") else " (a p95 needs 100 values)" if strings.contains(g.metric, ".p95") else "")}
 		if v.seen == 0 do v.low, v.high = value, value
 		v.low, v.high = min(v.low, value), max(v.high, value)
 		v.seen += 1

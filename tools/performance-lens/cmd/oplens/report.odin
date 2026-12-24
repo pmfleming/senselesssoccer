@@ -103,15 +103,15 @@ cell :: proc(values: [dynamic]f64) -> string {
 table :: proc(values: map[string][dynamic]f64, all: bool) {
 	keys, _ := slice.map_keys(values)
 	slice.sort(keys)
-	fmt.printfln("  %-20s %-26s %-26s %s", "", "p50", "p99", "max")
+	fmt.printfln("  %-20s %-24s %-24s %-24s %s", "", "p50", "p95", "p99", "max")
 	singles: [dynamic]string
 	for k in keys {
 		if strings.contains(k, ".max_") {
 			name, unit := k[:strings.index(k, ".max_")], k[strings.index(k, ".max_") + 5:]
 			// A phase that never reaches 10 us is noise in the summary.
 			if !all && (name == "phase.wait" || slice.max(values[k][:]) == 0 || unit == "ms" && slice.max(values[k][:]) < 0.01) do continue
-			fmt.printfln("  %-20s %-26s %-26s %s", fmt.tprintf("%s %s", name, unit), cell(values[fmt.tprintf("%s.p50_%s", name, unit)]), cell(values[fmt.tprintf("%s.p99_%s", name, unit)]), cell(values[k]))
-		} else if !strings.contains(k, ".p50_") && !strings.contains(k, ".p99_") do append(&singles, k)
+			fmt.printfln("  %-20s %-24s %-24s %-24s %s", fmt.tprintf("%s %s", name, unit), cell(values[fmt.tprintf("%s.p50_%s", name, unit)]), cell(values[fmt.tprintf("%s.p95_%s", name, unit)]), cell(values[fmt.tprintf("%s.p99_%s", name, unit)]), cell(values[k]))
+		} else if !strings.contains(k, ".p50_") && !strings.contains(k, ".p95_") && !strings.contains(k, ".p99_") do append(&singles, k)
 	}
 	ALWAYS :: "frames.count frames.missed frames.dropped heap.allocs sim.ticks_per_second"
 	DETAIL :: "probe.cost_ms sim.steps sim.ns_per_tick heap.most_per_frame heap.frames os.preempted os.faults_per_frame os.run_delay_ms"

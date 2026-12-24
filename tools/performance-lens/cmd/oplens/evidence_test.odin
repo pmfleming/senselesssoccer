@@ -53,6 +53,7 @@ no_p99_from_few_frames :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	m, _ := measure_frames(frames(200), 10, 20)
 	expect(t, "work.p50_ms" in m, true)
+	expect(t, "work.p95_ms" in m, true)
 	expect(t, "work.p99_ms" in m, false)
 }
 
