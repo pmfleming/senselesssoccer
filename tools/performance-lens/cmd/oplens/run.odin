@@ -65,7 +65,9 @@ launch :: proc(c: Config, id: string, s: Scenario, program, run_dir: string, n: 
 		screen: Screen
 		screen, l.problem = run_pty(s, program, c.root, dir, env, &l)
 		output_digest = fmt.aprintf("%016x", screen.hash)
-	case .Terminal, .Replay: l.problem = "not supported yet"
+	case .Terminal:
+		l.problem = run_in_terminal(c, s, slice.concatenate([][]string{{program}, s.command[1:]}), dir, env)
+	case .Replay: l.problem = run_replay(c, s, program, dir, env, &l)
 	}
 	elapsed := time.duration_microseconds(time.tick_since(begun))
 	l.conditions.cpu_pressure = 100 * f64(cpu_stall_us() - stalled) / max(elapsed, 1)
@@ -113,6 +115,7 @@ measure :: proc(c: Config, config_path: string, selected: []string, run_dir: str
 		r := Result{command = s.command}
 		program := find_program(s.command[0], c.root)
 		if program == "" do r.not_run = fmt.aprintf("%s not found: build it first", s.command[0])
+		else if why := unavailable(c, s); why != "" do r.not_run = why
 		else {
 			r.executable_sha256 = sha256_file(program)
 			programs[id] = program

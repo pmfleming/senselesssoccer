@@ -122,9 +122,11 @@ command_doctor :: proc(o: Options) -> int {
 	c := must_load(o)
 	missing := 0
 	for id, s in c.scenarios {
-		found := find_program(s.command[0], c.root) != ""
-		if !found do missing += 1
-		fmt.printfln("%-20s %-9v %s", id, s.kind, "ready" if found else fmt.tprintf("%s not found", s.command[0]))
+		status := "ready"
+		if find_program(s.command[0], c.root) == "" do status = fmt.tprintf("%s not found: build it first", s.command[0])
+		else if why := unavailable(c, s); why != "" do status = why
+		if status != "ready" do missing += 1
+		fmt.printfln("%-20s %-9v %s", id, s.kind, status)
 	}
 	h := read_host()
 	if h.on_mains == "no" do fmt.println("on battery: the clock speed will vary")
@@ -138,6 +140,7 @@ main :: proc() {
 	switch os.args[1] {
 	case "measure": os.exit(command_measure(o))
 	case "check": os.exit(command_check(o))
+	case "replay": os.exit(command_replay(o)) // runs inside the terminal
 	case "advise": os.exit(command_advise(o))
 	case "doctor": os.exit(command_doctor(o))
 	case "help", "--help", "-h": fmt.println(HELP)

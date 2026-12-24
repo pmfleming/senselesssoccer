@@ -71,6 +71,7 @@ Config :: struct {
 	deadline_ms:  f64,
 	quiet:        Quiet,
 	terminal:     []string, // command that runs its arguments in a real terminal
+	terminal_needs: []string, // programs that command cannot do without
 	scenarios:    map[string]Scenario,
 	promises:     []Promise,
 	advise:       struct {

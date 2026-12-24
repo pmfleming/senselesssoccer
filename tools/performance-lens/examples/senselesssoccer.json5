@@ -10,6 +10,11 @@
 	root: "../../senselesssoccer",
 	output: "build/oplens",
 
+	// Opens an invisible Ghostty; see that script. Without these programs the
+	// scenarios that need a real terminal are reported as not run.
+	terminal: ["../odin-performance-lens/tools/headless-terminal.sh"],
+	terminal_needs: ["cage", "ghostty"],
+
 	// One step of the original's 50 Hz simulation.
 	deadline_ms: 20,
 
@@ -48,6 +53,21 @@
 			kind: "Pty",
 			command: ["build/terminal-lens", "--bench", "/dev/null", "--seed", "7", "--mode", "octant"],
 			cols: 160, rows: 45, warmup_frames: 50, digest: "Output",
+		},
+
+		// The same frames played into a real terminal at the game's speed: what
+		// the output costs the terminal, without the game.
+		terminal_octant: {
+			kind: "Replay",
+			command: ["build/terminal-lens", "--bench", "/dev/null", "--seed", "7", "--mode", "octant"],
+			cols: 160, rows: 45, launches: 3, warmup_frames: 50,
+		},
+		// The game itself in a real terminal, each frame waiting for the last to
+		// be read. Kitty images go through shared memory only this way.
+		terminal_kitty: {
+			kind: "Terminal",
+			command: ["build/terminal-lens", "--bench", "/dev/null", "--seed", "7", "--mode", "kitty"],
+			launches: 3, warmup_frames: 50,
 		},
 
 		// P pauses and resumes; the word appears in the same frame.
