@@ -1,6 +1,7 @@
 package main
 
 import "core:c"
+import "core:encoding/base64"
 import "core:fmt"
 import "core:strings"
 import "core:sys/linux"
@@ -27,6 +28,7 @@ Term :: struct {
 	quit:       bool,
 	kbd_ok:     bool,
 	da_seen:    bool,
+	img_ok:     bool, // takes pictures through shared memory
 	acks:       int, // replies to CSI 5n, used to time the terminal
 }
 
@@ -46,12 +48,18 @@ term_open :: proc(t: ^Term) -> bool {
 	// A fresh open file description: O_NONBLOCK must not leak to the shell.
 	t.fd = posix.open("/dev/tty", {.RDWR, .NOCTTY, .NONBLOCK})
 	if t.fd < 0 do return false
-	posix.tcgetattr(t.fd, &t.saved)
+	if posix.tcgetattr(t.fd, &t.saved) != .OK {
+		posix.close(t.fd)
+		return false
+	}
 	raw := t.saved
 	raw.c_iflag -= {.BRKINT, .ICRNL, .INPCK, .ISTRIP, .IXON}
 	raw.c_oflag -= {.OPOST}
 	raw.c_lflag -= {.ECHO, .ICANON, .IEXTEN, .ISIG}
-	posix.tcsetattr(t.fd, .TCSAFLUSH, &raw)
+	if posix.tcsetattr(t.fd, .TCSAFLUSH, &raw) != .OK {
+		posix.close(t.fd)
+		return false
+	}
 	on_stop :: proc "c" (_: posix.Signal) { stop_requested = true }
 	posix.signal(.SIGTERM, on_stop)
 	posix.signal(.SIGHUP, on_stop)
@@ -60,13 +68,21 @@ term_open :: proc(t: ^Term) -> bool {
 	// Alt screen, hide cursor, no autowrap, focus events, then keyboard flags
 	// 1 (disambiguate) + 2 (event types) + 8 (all keys as escape codes).
 	// The query pair tells us whether the terminal understood.
-	strings.write_string(&t.out, "\e[?1049h\e[?25l\e[?7l\e[?1004h\e[>11u\e[2J\e[?u\e[c")
+	strings.write_string(&t.out, "\e[?1049h\e[?25l\e[?7l\e[?1004h\e[>11u\e[2J\e[?u")
+	// Offer one pixel through shared memory; the answer says whether pictures work.
+	probe := shm_name(0)
+	if px, ok := shm_make(probe, 4); ok {
+		posix.munmap(raw_data(px), len(px))
+		fmt.sbprintf(&t.out, "\e_Ga=q,i=99,f=32,t=s,s=1,v=1,S=4;%s\e\\", base64.encode(transmute([]u8)string(probe), allocator = context.temp_allocator))
+	}
+	strings.write_string(&t.out, "\e[c")
 	for _ in 0 ..< 100 {
 		term_flush(t)
 		term_wait(t, 10)
 		term_read(t)
 		if t.da_seen do break
 	}
+	posix.shm_unlink(probe) // already gone if the terminal took it
 	return true
 }
 
@@ -78,8 +94,22 @@ term_close :: proc(t: ^Term) {
 		if term_flush(t) do break
 		term_wait(t, 10)
 	}
-	posix.tcsetattr(t.fd, .TCSAFLUSH, &t.saved)
+	if posix.tcsetattr(t.fd, .TCSAFLUSH, &t.saved) != .OK do fmt.eprintln("Could not restore the terminal; type: reset")
 	posix.close(t.fd)
+}
+
+shm_name :: proc(seq: int) -> cstring {
+	return fmt.ctprintf("/ssoc-%d-%d", posix.getpid(), seq)
+}
+
+shm_make :: proc(name: cstring, size: int) -> (mem: []u8, ok: bool) {
+	fd := posix.shm_open(name, {.RDWR, .CREAT, .EXCL}, {.IRUSR, .IWUSR})
+	if fd < 0 do return
+	defer posix.close(fd)
+	if posix.ftruncate(fd, posix.off_t(size)) != .OK do return
+	p := posix.mmap(nil, c.size_t(size), {.READ, .WRITE}, {.SHARED}, fd)
+	if p == posix.MAP_FAILED do return
+	return ([^]u8)(p)[:size], true
 }
 
 // Returns true once everything queued has been handed to the terminal.
@@ -118,6 +148,14 @@ parse_input :: proc(t: ^Term, b: []u8) -> int {
 	for i < len(b) {
 		if b[i] != 0x1b { i += 1; continue }
 		if i + 1 >= len(b) do return i
+		if b[i + 1] == '_' { // a reply about pictures, up to ESC backslash
+			j := i + 2
+			for j + 1 < len(b) && !(b[j] == 0x1b && b[j + 1] == '\\') do j += 1
+			if j + 1 >= len(b) do return i
+			if strings.has_suffix(string(b[i + 2:j]), "i=99;OK") do t.img_ok = true
+			i = j + 2
+			continue
+		}
 		if b[i + 1] != '[' { i += 2; continue }
 		j := i + 2
 		for j < len(b) && !(b[j] >= 0x40 && b[j] <= 0x7e) do j += 1

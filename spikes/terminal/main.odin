@@ -6,6 +6,7 @@ import "core:os"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
+import "core:sys/posix"
 import "core:time"
 
 HELP :: `senseless terminal spike: Liverpool v Manchester United
@@ -14,13 +15,13 @@ HELP :: `senseless terminal spike: Liverpool v Manchester United
   Space, J or Enter   tap: pass   hold: kick or shoot   no ball: slide tackle / header
   WASD just after a kick   aftertouch: sideways curls, back lifts
   - and =   slower and faster (50 is the PAL Amiga, 60 an NTSC one, 70 the PC)
-  P pause   R renderer   C computer plays your side   F stats   Q quit
+  P pause   V wide view   R renderer   C computer plays your side   F stats   Q quit
 
-Options: --demo  --speed 50|60|70|80 --mode octant|half|kitty  --minutes 3|5|7|10  --seed N
+Options: --demo  --wide  --speed 50|60|70|80 --mode octant|half|kitty  --minutes 3|5|7|10  --seed N
          --bench FILE  --selftest`
 
 Options :: struct {
-	demo, selftest, no_shm: bool,
+	demo, selftest, no_shm, wide, mode_set: bool,
 	mode:    Mode,
 	minutes: int,
 	speed:   int, // simulation steps per second
@@ -35,11 +36,12 @@ main :: proc() {
 		next := args[i + 1] if i + 1 < len(args) else ""
 		switch args[i] {
 		case "--demo": o.demo = true
+		case "--wide": o.wide = true
 		case "--selftest": o.selftest = true
 		case "--no-shm": o.no_shm = true
 		case "--shots": shot_report(60); return
 		case "--feel": feel_report(40); return
-		case "--mode": o.mode = .Half if next == "half" else .Kitty if next == "kitty" else .Octant; i += 1
+		case "--mode": o.mode = .Half if next == "half" else .Kitty if next == "kitty" else .Octant; o.mode_set = true; i += 1
 		case "--speed": o.speed = clamp(strconv.parse_int(next) or_else 60, 25, 120); i += 1
 		case "--minutes": o.minutes = strconv.parse_int(next) or_else 3; i += 1
 		case "--seed": o.seed = u32(strconv.parse_int(next) or_else 1); i += 1
@@ -57,7 +59,7 @@ RESTART_NAMES := [Restart]string{
 
 hud :: proc(b: ^strings.Builder, t: ^Term, g: ^Game, human: int, paused: bool, stats: string) {
 	a, z := &g.teams[0], &g.teams[1]
-	fmt.sbprintf(b, "\e[1;1H\e[0;1;48;2;16;24;16m\e[2K\e[38;2;255;110;110m  %s \e[97m%d - %d \e[38;2;235;235;235m%s\e[22;38;2;170;200;170m   %02d:%02d", TEAMS[0].name, a.score, z.score, TEAMS[1].name, g.seconds / 60, g.seconds % 60)
+	fmt.sbprintf(b, "\e[1;1H\e[0;1;48;2;0;0;0m\e[2K\e[38;2;255;110;110m  %s \e[97m%d - %d \e[38;2;235;235;235m%s\e[22;38;2;170;200;170m   %02d:%02d", TEAMS[0].name, a.score, z.score, TEAMS[1].name, g.seconds / 60, g.seconds % 60)
 	msg := ""
 	switch g.phase {
 	case .Goal: msg = fmt.tprintf("GOAL!  %s%s", data(&g.players[g.scorer]).name, " (o.g.)" if g.players[g.scorer].team != g.scored_by else "")
@@ -85,7 +87,7 @@ hud :: proc(b: ^strings.Builder, t: ^Term, g: ^Game, human: int, paused: bool, s
 		}
 		who = fmt.tprintf("%-16s %-22s", who, did)
 	}
-	fmt.sbprintf(b, "\e[%d;1H\e[0;48;2;16;24;16m\e[2K\e[1;38;2;255;236;90m  %s\e[22;38;2;150;180;150m   %s", t.rows, who, stats if stats != "" else "WASD run   Space pass / hold to kick / tackle   P pause   R renderer   Q quit")
+	fmt.sbprintf(b, "\e[%d;1H\e[0;48;2;0;0;0m\e[2K\e[1;38;2;255;236;90m  %s\e[22;38;2;150;180;150m   %s", t.rows, who, stats if stats != "" else "WASD run   Space pass / hold to kick / tackle   P pause   R renderer   Q quit")
 	strings.write_string(b, "\e[0m")
 }
 
@@ -99,10 +101,12 @@ play :: proc(o: Options) {
 	}
 	g := new(Game)
 	game_init(g, o.seed, o.minutes)
-	enc := Encoder{mode = o.mode, full = true, shm = !o.no_shm}
+	enc := Encoder{mode = o.mode, full = true, shm = t.img_ok && !o.no_shm}
+	if !o.mode_set && enc.shm do enc.mode = .Kitty // closest to the original
 	frame: Frame
 	human := -1 if o.demo || o.bench != "" else 0
-	paused, show_stats := false, false
+	paused, show_stats, wide := false, false, o.wide
+	pic: Picture
 	speed := o.speed
 	speed_note := 0
 	next := time.tick_now()
@@ -137,8 +141,9 @@ play :: proc(o: Options) {
 			case 'r':
 				enc.mode = Mode((int(enc.mode) + 1) % len(Mode))
 				enc.full = true
-				strings.write_string(&t.out, "\e_Ga=d,d=A,q=2\e\\\e[0m\e[2J")
+				strings.write_string(&t.out, "\e_Ga=d,d=A,q=2\e\\\e[0;48;2;0;0;0m\e[2J")
 			case 'c': human = -1 if human == 0 else 0
+			case 'v': wide = !wide
 			case 'f': show_stats = !show_stats; stats = ""
 			case 'n': if g.phase == .Full_Time do game_init(g, g.rng, o.minutes)
 			}
@@ -168,14 +173,17 @@ play :: proc(o: Options) {
 
 		if t.sent < len(t.out.buf) && !term_flush(t) { dropped += 1; continue } // terminal is behind
 		start := time.tick_now()
-		if term_size(t) { enc.full = true; strings.write_string(&t.out, "\e[0m\e[2J") }
-		rows := t.rows - 2
-		w, h := picture_size(t, enc.mode, rows)
-		frame_resize(&frame, w, h)
+		if term_size(t) { enc.full = true; strings.write_string(&t.out, "\e[0;48;2;0;0;0m\e[2J") }
+		if now := place_picture(t, enc.mode, wide); now != pic {
+			pic = now
+			enc.full = true
+			strings.write_string(&t.out, "\e[0;48;2;0;0;0m\e[2J")
+		}
+		frame_resize(&frame, pic.w, pic.h)
 		draw_game(&frame, g, human)
 		strings.write_string(&t.out, "\e[?2026h")
-		if enc.mode == .Kitty do encode_kitty(&enc, &t.out, &frame, t.cols, rows, 2)
-		else do encode_cells(&enc, &t.out, &frame, t.cols, rows, 2)
+		if enc.mode == .Kitty do encode_kitty(&enc, &t.out, &frame, pic)
+		else do encode_cells(&enc, &t.out, &frame, pic.cols, pic.rows, pic.top, pic.left)
 		hud(&t.out, t, g, human, paused, stats)
 		strings.write_string(&t.out, "\e[?2026l")
 		if o.bench != "" do strings.write_string(&t.out, "\e[5n")
@@ -195,13 +203,14 @@ play :: proc(o: Options) {
 			bench_bytes += size
 			if drawn >= bench_end do break
 		} else if time.tick_since(stat_at) >= time.Second {
-			if show_stats && speed_note == 0 do stats = fmt.bprintf(stats_buf[:], "%s %dx%d px   %d fps   %d dropped   %.0f kB/frame   %.2f ms/frame", enc.mode, w, h, drawn, dropped, f64(bytes) / 1024 / f64(max(drawn, 1)), time.duration_milliseconds(work) / f64(max(drawn, 1)))
+			if show_stats && speed_note == 0 do stats = fmt.bprintf(stats_buf[:], "%s %dx%d px   %d fps   %d dropped   %.0f kB/frame   %.2f ms/frame", enc.mode, pic.w, pic.h, drawn, dropped, f64(bytes) / 1024 / f64(max(drawn, 1)), time.duration_milliseconds(work) / f64(max(drawn, 1)))
 			stat_at = time.tick_now()
 			drawn, dropped, bytes, work = 0, 0, 0, 0
 		}
 		free_all(context.temp_allocator)
 	}
 	term_close(t)
+	for i in max(enc.seq - 8, 1) ..= enc.seq do posix.shm_unlink(shm_name(i)) // any the terminal never took
 
 	if o.bench != "" {
 		slice.sort(bench_ms[:])

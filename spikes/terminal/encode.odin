@@ -2,13 +2,15 @@ package main
 
 import "core:encoding/base64"
 import "core:fmt"
+import "core:slice"
 import "core:strings"
 import "core:sys/posix"
 
 // Pixels to terminal. Three interchangeable back ends:
 //   Octant  2x4 pixels per cell, two colours per cell (Unicode 16 glyphs)
 //   Half    1x2 pixels per cell, exact colours, works in any truecolor terminal
-//   Kitty   one real image per frame over the kitty graphics protocol
+//   Kitty   one real picture per frame over the kitty graphics protocol: exact
+//           colours, and the font size does not matter
 
 Mode :: enum { Octant, Half, Kitty }
 
@@ -74,7 +76,7 @@ put_colour :: proc(b: ^strings.Builder, lead: string, c: Colour) {
 	strings.write_byte(b, 'm')
 }
 
-encode_cells :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, cols, rows, top: int) {
+encode_cells :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, cols, rows, top, left: int) {
 	if len(e.prev) != cols * rows {
 		delete(e.prev)
 		e.prev = make([]Cell, cols * rows)
@@ -91,7 +93,7 @@ encode_cells :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, cols, rows, to
 			cell := pack_cell(px[:cw * ch])
 			if !e.full && cell == e.prev[r * cols + c] do continue
 			e.prev[r * cols + c] = cell
-			if at != c do goto(b, top + r, c + 1)
+			if at != c do goto(b, top + r, left + c)
 			at = c + 1
 			if cell.bg != bg { put_colour(b, "\e[48;2;", cell.bg); bg = cell.bg }
 			if cell.bits == 0 { strings.write_byte(b, ' '); continue }
@@ -103,43 +105,84 @@ encode_cells :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, cols, rows, to
 	e.full = false
 }
 
-encode_kitty :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, cols, rows, top: int) {
-	n := f.w * f.h * 3
-	if len(e.rgb) != n { delete(e.rgb); e.rgb = make([]u8, n) }
-	for c, i in f.px { p := PALETTE[c]; e.rgb[i * 3], e.rgb[i * 3 + 1], e.rgb[i * 3 + 2] = p[0], p[1], p[2] }
-	goto(b, top, 1)
-	e.seq += 1
+encode_kitty :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, p: Picture) {
+	goto(b, p.top, p.left)
 	if e.shm {
-		name := fmt.ctprintf("/ssoc-%d-%d", posix.getpid(), e.seq)
-		fd := posix.shm_open(name, {.RDWR, .CREAT, .EXCL}, {.IRUSR, .IWUSR})
-		if fd >= 0 {
-			posix.ftruncate(fd, posix.off_t(n))
-			posix.write(fd, raw_data(e.rgb), uint(n))
-			posix.close(fd)
-			fmt.sbprintf(b, "\e_Ga=T,q=2,f=24,t=s,i=1,p=1,C=1,s=%d,v=%d,c=%d,r=%d,S=%d;%s\e\\", f.w, f.h, cols, rows, n, base64.encode(transmute([]u8)string(name), allocator = context.temp_allocator))
+		e.seq += 1
+		name := shm_name(e.seq)
+		k := min(p.scale, SHARPEN)
+		w, h := f.w * k, f.h * k
+		if mem, ok := shm_make(name, w * h * 4); ok {
+			enlarge(mem, f, k)
+			posix.munmap(raw_data(mem), len(mem))
+			fmt.sbprintf(b, "\e_Ga=T,q=2,f=32,t=s,i=1,p=1,C=1,s=%d,v=%d,c=%d,r=%d,S=%d;%s\e\\", w, h, p.cols, p.rows, len(mem), base64.encode(transmute([]u8)string(name), allocator = context.temp_allocator))
 			return
 		}
 	}
+	// Through the wire: send it small and let the terminal stretch it.
+	n := f.w * f.h * 3
+	if len(e.rgb) != n { delete(e.rgb); e.rgb = make([]u8, n) }
+	for c, i in f.px { q := PALETTE[c]; e.rgb[i * 3], e.rgb[i * 3 + 1], e.rgb[i * 3 + 2] = q[0], q[1], q[2] }
 	enc := base64.encode(e.rgb, allocator = context.temp_allocator)
 	for i := 0; i < len(enc); i += 4096 {
 		last := i + 4096 >= len(enc)
-		if i == 0 do fmt.sbprintf(b, "\e_Ga=T,q=2,f=24,i=1,p=1,C=1,s=%d,v=%d,c=%d,r=%d,m=%d;", f.w, f.h, cols, rows, 0 if last else 1)
+		if i == 0 do fmt.sbprintf(b, "\e_Ga=T,q=2,f=24,i=1,p=1,C=1,s=%d,v=%d,c=%d,r=%d,m=%d;", f.w, f.h, p.cols, p.rows, 0 if last else 1)
 		else do fmt.sbprintf(b, "\e_Gm=%d;", 0 if last else 1)
 		strings.write_string(b, enc[i:min(i + 4096, len(enc))])
 		strings.write_string(b, "\e\\")
 	}
 }
 
-// Pixel size of the picture for a mode and window.
-picture_size :: proc(t: ^Term, mode: Mode, rows: int) -> (w, h: int) {
-	switch mode {
-	case .Octant: return t.cols * 2, rows * 4
-	case .Half: return t.cols, rows * 2
-	case .Kitty: // resolution is free here: the original's 272 lines
-		h = 272
-		w = t.cols * 8 * h / (rows * 16)
-		if t.cw > 0 do w = t.cols * t.cw * h / (rows * t.ch)
-		return clamp(w, 160, WORLD_W), h
+// The terminal stretches the picture to its cells and softens it a little, as
+// a television did. Enlarging it here first keeps edges crisper, at a cost.
+SHARPEN :: #config(SHARPEN, 2)
+
+enlarge :: proc(mem: []u8, f: ^Frame, scale: int) {
+	rgba: [Colour]u32
+	for q, c in PALETTE do rgba[c] = u32(q[0]) | u32(q[1]) << 8 | u32(q[2]) << 16 | 0xff000000
+	w := f.w * scale
+	out := slice.reinterpret([]u32, mem)
+	for y in 0 ..< f.h {
+		line := out[y * scale * w:][:w]
+		for c, x in f.px[y * f.w:][:f.w] {
+			v := rgba[c]
+			for &d in line[x * scale:][:scale] do d = v
+		}
+		for k in 1 ..< scale do copy(out[(y * scale + k) * w:][:w], line)
 	}
+}
+
+// Where the picture goes and how many pixels it has. The original's window is
+// the largest used unless a wide view is asked for; it is centred, with black
+// around it, as on a monitor.
+Picture :: struct {
+	w, h:                  int, // pixels
+	cols, rows, top, left: int, // cells, 1-based position
+	scale:                 int, // screen pixels per picture pixel, .Kitty only
+}
+
+place_picture :: proc(t: ^Term, mode: Mode, wide: bool) -> (p: Picture) {
+	rows := t.rows - 2 // score line above, status line below
+	cw, ch := 2, 4
+	if mode == .Half do cw, ch = 1, 2
+	p.cols, p.rows = t.cols, rows
+	switch mode {
+	case .Octant, .Half:
+		if !wide {
+			p.cols = min(p.cols, AMIGA_W / cw)
+			p.rows = min(p.rows, AMIGA_H / ch)
+		}
+		p.w, p.h = p.cols * cw, p.rows * ch
+	case .Kitty: // the largest whole-number scale that still shows enough pitch
+		gw, gh := t.cw if t.cw > 0 else 8, t.ch if t.ch > 0 else 16
+		aw, ah := t.cols * gw, rows * gh
+		p.scale = max(1, min(aw / 300, ah / 232))
+		p.w = min(aw / p.scale, WORLD_W if wide else AMIGA_W)
+		p.h = min(ah / p.scale, WORLD_H if wide else AMIGA_H)
+		p.cols = min(t.cols, (p.w * p.scale + gw - 1) / gw)
+		p.rows = min(rows, (p.h * p.scale + gh - 1) / gh)
+	}
+	p.left = (t.cols - p.cols) / 2 + 1
+	p.top = (rows - p.rows) / 2 + 2
 	return
 }

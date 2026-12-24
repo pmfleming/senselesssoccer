@@ -1,29 +1,18 @@
 package main
 
+import "core:fmt"
 import "core:math"
 import "core:slice"
 
-// Software renderer: palette-indexed pixels, one per original Amiga pixel.
+// Software renderer: one pixel per original Amiga pixel, sixteen colours.
+// Nothing is drawn over the play except the number above your player.
 
-Colour :: enum u8 {
-	Black, White, Grass_A, Grass_B, Run_Off, Line, Shadow, Net, Post,
-	Red, Red_Dark, Navy, Skin, Hair, Boot, Board_A, Board_B, Board_C, Ball_Dark,
-	Keeper_A, Keeper_B, Marker, Hud_Bg,
-}
-
-PALETTE := [Colour][3]u8 {
-	.Black = {12, 14, 12}, .White = {244, 244, 240},
-	.Grass_A = {74, 142, 58}, .Grass_B = {66, 130, 52}, .Run_Off = {52, 104, 44},
-	.Line = {222, 232, 214}, .Shadow = {34, 74, 30}, .Net = {168, 186, 164}, .Post = {255, 255, 255},
-	.Red = {212, 26, 38}, .Red_Dark = {158, 14, 28}, .Navy = {28, 32, 60},
-	.Skin = {226, 170, 128}, .Hair = {62, 40, 24}, .Boot = {20, 20, 20},
-	.Board_A = {190, 48, 48}, .Board_B = {226, 226, 220}, .Board_C = {40, 78, 160}, .Ball_Dark = {90, 96, 104},
-	.Keeper_A = {240, 200, 40}, .Keeper_B = {70, 190, 210}, .Marker = {255, 236, 90}, .Hud_Bg = {16, 24, 16},
-}
+AMIGA_W :: 336 // the original's window on the pitch [S]
+AMIGA_H :: 272
 
 Frame :: struct {
-	w, h: int,
-	px:   []Colour,
+	w, h:   int,
+	px:     []Colour,
 	ox, oy: int, // world coordinate of the top-left pixel
 }
 
@@ -45,9 +34,16 @@ rect :: proc(f: ^Frame, x0, y0, x1, y1: int, c: Colour) { // inclusive
 	}
 }
 
+// Every other pixel, the way sixteen colours made half-tones.
+mesh :: proc(f: ^Frame, x0, y0, x1, y1: int, c: Colour) {
+	for y in max(y0, f.oy) ..= min(y1, f.oy + f.h - 1) {
+		for x in max(x0, f.ox) ..= min(x1, f.ox + f.w - 1) do if (x + y) & 1 == 0 do f.px[(y - f.oy) * f.w + x - f.ox] = c
+	}
+}
+
 box :: proc(f: ^Frame, x0, y0, x1, y1: int) {
-	rect(f, x0, y0, x1, y0, .Line); rect(f, x0, y1, x1, y1, .Line)
-	rect(f, x0, y0, x0, y1, .Line); rect(f, x1, y0, x1, y1, .Line)
+	rect(f, x0, y0, x1, y0, .White); rect(f, x0, y1, x1, y1, .White)
+	rect(f, x0, y0, x0, y1, .White); rect(f, x1, y0, x1, y1, .White)
 }
 
 arc :: proc(f: ^Frame, cx, cy, r: f32, inside: proc(x, y: int) -> bool) {
@@ -55,130 +51,240 @@ arc :: proc(f: ^Frame, cx, cy, r: f32, inside: proc(x, y: int) -> bool) {
 	for i in 0 ..< n {
 		a := f32(i) / f32(n) * math.TAU
 		x, y := int(math.round(cx + r * math.cos(a))), int(math.round(cy + r * math.sin(a)))
-		if inside == nil || inside(x, y) do plot(f, x, y, .Line)
+		if inside == nil || inside(x, y) do plot(f, x, y, .White)
 	}
 }
 
-STRIDE := [4]int{1, 0, 2, 0}
-BOARDS := [3]Colour{.Board_A, .Board_B, .Board_C}
-LEGS := [3][3]string{{".s.s.", ".k.k.", ".b.b."}, {".s.k.", ".k.b.", ".b..."}, {".k.s.", ".b.k.", "...b."}}
-SIDE_LEGS := [3][3]string{{"..ss..", "..kk..", "..bbb."}, {".s..s.", "k...k.", "b...bb"}, {"..ss..", ".kk...", ".b.bb."}}
+hash :: #force_inline proc(x, y: int) -> u32 {
+	h := u32(x) * 374761393 + u32(y) * 668265263
+	h = (h ~ (h >> 13)) * 1274126177
+	return h ~ (h >> 16)
+}
 
-FRONT := []string{"..hhh..", ".hhhhh.", ".hsssh.", "..sss..", ".SSSSS.", "SSSSSSS", "sSSSSSs", "..SSS..", "..TTT..", "..TTT.."}
-BACK := []string{"..hhh..", ".hhhhh.", ".hhhhh.", "..hhh..", ".SSSSS.", "SSSSSSS", "sSSSSSs", "..SSS..", "..TTT..", "..TTT.."}
-SIDE := []string{"..hhh..", ".hhhhh.", ".hhsss.", "..sss..", "..SSS..", ".SSSSS.", ".SSsSS.", "..SSs..", "..TTT..", "..TTT.."}
-LYING := []string{"......SS....", ".hhs.SSSSTT.", "hhssSSSSSTTsk", "hhssSSSSSTTskb", ".hh..SS...TTskb"}
+// Grass: short slanting flecks, thicker in alternate mown strips. One 64 x 64
+// tile, built once.
+grass_tile: [64][64]Colour
 
-glyph :: proc(ch: rune, p: ^Player) -> (Colour, bool) {
+build_grass :: proc() {
+	for y in 0 ..< 64 do for x in 0 ..< 64 {
+		n := hash((x + y) & 63, y / 2) % 16 // two pixels long, leaning left
+		grass_tile[y][x] = .Fleck if n < (6 if x < 32 else 3) else .Grass
+	}
+}
+
+// --------------------------------------------------------------- figures
+
+figure_colour :: proc(ch: rune, p: ^Player) -> (Colour, bool) {
 	t := &TEAMS[p.team]
+	keeper := p.slot == 0
 	switch ch {
-	case 'h': return .Hair, true
+	case 'h': return .Black, true
 	case 's': return .Skin, true
-	case 'S': return t.shirt if p.slot > 0 else (.Keeper_A if p.team == 0 else .Keeper_B), true
-	case 'T': return t.shorts if p.slot > 0 else .Navy, true
-	case 'k': return t.socks if p.slot > 0 else .Navy, true
-	case 'b': return .Boot, true
+	case 'd': return .Skin_Dark, true
+	case 'S': return (.Yellow if p.team == 0 else .Cyan) if keeper else t.shirt, true
+	case 'T': return .Black if keeper else t.shorts, true
+	case 'k': return .Black if keeper else t.socks, true
+	case 'b': return .Black, true
 	}
 	return .Black, false
 }
 
-rows :: proc(f: ^Frame, p: ^Player, s: []string, x, y: int, mirror: bool) {
+draw_rows :: proc(f: ^Frame, p: ^Player, s: []string, x, y: int, mirror: bool) {
 	for row, j in s {
 		for ch, i in row {
-			if c, ok := glyph(ch, p); ok do plot(f, x + (len(row) - 1 - i if mirror else i), y + j, c)
+			if c, ok := figure_colour(ch, p); ok do plot(f, x + (len(row) - 1 - i if mirror else i), y + j, c)
 		}
 	}
 }
 
-draw_player :: proc(f: ^Frame, p: ^Player) {
-	x, y := int(math.round(p.pos.x)), int(math.round(p.pos.y))
-	z := int(p.z)
-	rect(f, x - 2, y, x + 4, y + 1, .Shadow)
-	lying := p.state == .Slide || p.state == .Down || p.state == .Dive || p.state == .Header
-	if lying {
-		if p.facing == 0 || p.facing == 4 { // along the pitch: transpose
-			for row, j in LYING do for ch, i in row {
-				c, ok := glyph(ch, p)
-				head_first := p.state == .Header || p.state == .Dive
-				down := (p.facing == 4) == head_first
-				if ok do plot(f, x - 2 + j, y - z + (6 - i if down else i - 8), c)
+// Everything standing throws its shadow down and to the right.
+cast_shadow :: proc(f: ^Frame, x, y: int) {
+	rect(f, x + 1, y, x + 4, y, .Shadow)
+	rect(f, x + 2, y + 1, x + 7, y + 1, .Shadow)
+	rect(f, x + 5, y + 2, x + 7, y + 2, .Shadow)
+}
+
+draw_player :: proc(f: ^Frame, g: ^Game, p: ^Player, index: int) {
+	x, y, z := int(math.round(p.pos.x)), int(math.round(p.pos.y)), int(p.z)
+	if p.state != .Normal {
+		// Slides go feet first, headers and dives head first.
+		head_first := p.state == .Header || p.state == .Dive
+		for i in 0 ..< 11 do plot(f, x - 4 + i, y + 2, .Shadow)
+		if p.facing == 0 || p.facing == 4 {
+			down := (p.facing == 4) == head_first
+			for row, j in FLAT do for ch, i in row {
+				if c, ok := figure_colour(ch, p); ok do plot(f, x - 3 + j, y - z + (6 - i if down else i - 7), c)
 			}
 			return
 		}
-		head_right := (p.facing < 4) == (p.state == .Header || p.state == .Dive)
-		rows(f, p, LYING, x - 7, y - z - 4, head_right)
+		draw_rows(f, p, FLAT[:], x - 6, y - z - 4, (p.facing < 4) == head_first)
 		return
 	}
+
+	// Together, right, together, left; faster when he runs faster [S].
 	step := 0
-	if p.moving do step = STRIDE[int(p.travelled / 7) % 4]
-	top := y - z - 12
-	if p.facing == 0 || p.facing == 4 {
-		rows(f, p, BACK if p.facing == 0 else FRONT, x - 3, top, false)
-		legs := LEGS[step]
-		rows(f, p, legs[:], x - 2, top + 10, false)
-	} else {
-		m := p.facing > 4
-		rows(f, p, SIDE, x - 3, top, m)
-		legs := SIDE_LEGS[step]
-		rows(f, p, legs[:], x - 3 + (1 if m else 0), top + 10, m)
+	if p.moving {
+		delay := max(0, 1280 - int(p.speed)) >> 7 + 6
+		step = STRIDE[(g.tick + index * 5) / delay % 4]
+	}
+	cast_shadow(f, x, y - 1)
+	top := y - z - 11
+	mirror := p.facing > 4
+	upper: ^[9]string
+	switch p.facing {
+	case 0: upper = &UPPER_N
+	case 1, 7: upper = &UPPER_NE
+	case 2, 6: upper = &UPPER_E
+	case 3, 5: upper = &UPPER_SE
+	case: upper = &UPPER_S
+	}
+	draw_rows(f, p, upper[:], x - 4, top, mirror)
+	legs := LEGS_UP[step] if p.facing == 0 || p.facing == 4 else LEGS_SIDE[step]
+	draw_rows(f, p, legs[:], x - 4, top + 9, mirror)
+}
+
+STRIDE := [4]int{0, 1, 0, 2}
+
+draw_text :: proc(f: ^Frame, x, y: int, s: string, c: Colour) {
+	x := x
+	for ch in s {
+		for bits, j in FONT_5[ch] do for i in 0 ..< 3 do if bits & (4 >> uint(i)) != 0 do plot(f, x + i, y + j, c)
+		x += 4
 	}
 }
 
-DIGITS := [10][5]u8{{7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1}, {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}}
-
-draw_number :: proc(f: ^Frame, cx, y, n: int, c: Colour) {
-	x := cx - (3 if n >= 10 else 1)
-	put :: proc(f: ^Frame, x, y, d: int, c: Colour) {
-		for bits, j in DIGITS[d] do for i in 0 ..< 3 do if bits & (4 >> uint(i)) != 0 do plot(f, x + i, y + j, c)
+draw_ball :: proc(f: ^Frame, b: ^Ball, bx, by: int) {
+	y := by - int(math.round(b.z))
+	turn := (int(b.pos.x + b.pos.y) / 5) & 1 == 1
+	for row, j in BALL do for ch, i in row {
+		if ch == '.' do continue
+		plot(f, bx - 1 + (3 - i if turn else i), y - 3 + j, .Black if ch == 'b' else .White)
 	}
-	if n >= 10 { put(f, x, y, n / 10, c); x += 4 }
-	put(f, x, y, n % 10, c)
 }
 
-draw_net :: proc(f: ^Frame, y0, y1: int) {
-	for y in y0 ..= y1 do for x in 301 ..= 367 do if (x + y) % 4 == 0 || (x - y + 880) % 4 == 0 do plot(f, x, y, .Net)
+// --------------------------------------------------------------- ground
+
+SHIRTS := [8]Colour{.Red, .Red, .White, .Red, .Blue, .White, .Red, .Grey}
+
+STAND_END :: 68 // back of the top stand; the bottom one mirrors it
+crowd_pixel :: proc(x, y, tick: int, excited: bool) -> Colour {
+	// Rows of heads and shoulders, nearer rows overlapping those behind.
+	for k := 1; k >= 0; k -= 1 {
+		row := y / 8 + k
+		sx := x + (row & 1) * 4
+		seat := sx / 8
+		h := hash(seat, row)
+		jump := 0
+		if excited || h % 7 == 0 do jump = 2 if (tick / 12 + int(h >> 8)) & 1 == 0 else 0
+		lx, ly := sx % 8, y - row * 8 + 5 + jump
+		if lx == 7 || ly < 0 do continue
+		if ly < 5 && lx >= 2 && lx <= 5 {
+			if ly < 2 || h % 5 == 0 && ly < 3 do return .Black if h % 4 != 0 else .Ginger if h % 8 == 0 else .Brick
+			return .Skin
+		}
+		if ly > 9 || ly > 6 && (lx == 0 || lx == 6) do return .Black // gaps between people
+		if ly >= 5 do return SHIRTS[(h >> 4) % 8]
+	}
+	return .Black
+}
+
+draw_stand :: proc(f: ^Frame, g: ^Game, y0, y1: int) {
+	for y in max(y0, f.oy) ..= min(y1, f.oy + f.h - 1) {
+		for x in f.ox ..< f.ox + f.w {
+			c := crowd_pixel(x + 8000, y - y0 + 8, g.tick, g.phase == .Goal)
+			if aisle := (x + 8000) % 270; aisle < 14 do c = .Brick if (y - y0) % 4 < 2 else .Black
+			f.px[(y - f.oy) * f.w + x - f.ox] = c
+		}
+	}
+}
+
+draw_boards :: proc(f: ^Frame, y: int) {
+	for i in -3 ..< 10 {
+		x := i * 96 - 12
+		odd := i & 1 == 0
+		rect(f, x, y, x + 95, y + 6, .Brick if odd else .Grey)
+		draw_text(f, x + 17, y + 1, "SENSELESS SOCCER", .Ginger if odd else .Brick)
+	}
+	rect(f, -4000, y + 7, 4000, y + 8, .Black)
+}
+
+draw_goal_top :: proc(f: ^Frame) {
+	// The frame's shadow falls down and to the right, on both sides of the line.
+	for k in 0 ..< 10 do mesh(f, 370, 119 + k, 371 + k * 2, 119 + k, .Shadow)
+	for k in 1 ..< 8 do mesh(f, 302 + k * 2, 129 + k, 390, 129 + k, .Shadow)
+	for k in 0 ..< 6 do for x in 303 + k / 2 ..= 366 - k / 2 do plot(f, x, 112 - k, .White if (x + k) & 1 == 0 else .Grey)
+	for y in 115 ..= 128 do for x in 303 ..= 366 {
+		back := y < 121
+		plot(f, x, y, (Colour.Grey if back else .Shadow) if (x + y) & 1 == 0 else (.Net if back else .Black))
+	}
+	rect(f, 300, 113, 369, 113, .White); rect(f, 302, 114, 367, 114, .Black)
+	rect(f, 300, 113, 301, 129, .White); rect(f, 302, 114, 302, 128, .Black)
+	rect(f, 367, 113, 368, 129, .White); rect(f, 369, 114, 369, 129, .Black)
+}
+
+draw_goal_bottom :: proc(f: ^Frame) {
+	for y in 756 ..= 767 do for x in 302 ..= 366 do if y & 1 == 0 && (x + y / 2) & 1 == 0 do plot(f, x, y, .Net)
+	for y in 768 ..= 783 do for x in 302 ..= 366 {
+		dark := y > 773 && (x + y) & 1 == 0
+		plot(f, x, y, .Dark_Grey if dark else .Grey)
+	}
+	rect(f, 300, 754, 368, 754, .White); rect(f, 302, 755, 366, 755, .Black)
+	rect(f, 300, 754, 301, 783, .White); rect(f, 367, 754, 368, 783, .White)
+	rect(f, 369, 755, 369, 783, .Black)
+	mesh(f, 370, 771, 386, 784, .Shadow)
+}
+
+draw_ground :: proc(f: ^Frame, g: ^Game) {
+	for sy in 0 ..< f.h {
+		row := &grass_tile[(sy + f.oy + 6400) & 63]
+		dst := f.px[sy * f.w:][:f.w]
+		for &c, sx in dst do c = row[(sx + f.ox + 6400) & 63]
+	}
+	x0, x1, y0, y1 := int(X0), int(X1), int(Y0), int(Y1)
+
+	draw_stand(f, g, -400, STAND_END)
+	rect(f, -4000, STAND_END + 1, 4000, STAND_END + 1, .White)
+	rect(f, -4000, STAND_END + 2, 4000, STAND_END + 5, .Grey); rect(f, -4000, STAND_END + 6, 4000, STAND_END + 6, .Black)
+	draw_boards(f, 91)
+	draw_boards(f, 802)
+	rect(f, -4000, 827, 4000, 827, .White)
+	rect(f, -4000, 828, 4000, 831, .Grey); rect(f, -4000, 832, 4000, 832, .Black)
+	draw_stand(f, g, 833, 1300)
+	for sx in ([6]int{120, 128, 322, 330, 520, 528}) {
+		for base in ([2]int{70, 812}) {
+			cast_shadow(f, sx + 3, base + 11)
+			for r, j in STEWARD do for ch, i in r do if ch == 'x' do plot(f, sx + i, base + j, .Black)
+		}
+	}
+
+	box(f, x0, y0, x1, y1)
+	rect(f, x0, int(CY), x1, int(CY), .White)
+	arc(f, CX, CY, 57, nil)
+	box(f, 193, y0, 478, 216); box(f, 193, 682, 478, y1) // [S]
+	box(f, 273, y0, 398, 158); box(f, 273, 740, 398, y1)
+	arc(f, CX, 187, 57, proc(x, y: int) -> bool { return y > 216 })
+	arc(f, CX, 711, 57, proc(x, y: int) -> bool { return y < 682 })
+	for c in ([3][2]int{{336, 187}, {336, 449}, {336, 711}}) {
+		rect(f, c.x - 1, c.y, c.x + 1, c.y, .White); rect(f, c.x, c.y - 1, c.x, c.y + 1, .White)
+	}
+	for cx in ([2]int{x0, x1}) do for cy in ([2]int{y0, y1}) {
+		arc(f, f32(cx), f32(cy), 6, proc(x, y: int) -> bool { return x >= 81 && x <= 590 && y >= 129 && y <= 769 })
+		cast_shadow(f, cx, cy)
+		rect(f, cx, cy - 12, cx, cy, .Black); rect(f, cx + 1, cy - 12, cx + 5, cy - 9, .Red)
+	}
 }
 
 draw_game :: proc(f: ^Frame, g: ^Game, human: int) {
-	// Centre when the window is bigger than the world, else follow the ball.
+	if grass_tile[0][0] == .Black { build_grass(); build_font() }
 	f.ox = (WORLD_W - f.w) / 2 if f.w >= WORLD_W else clamp(int(math.round(g.cam.x)) - f.w / 2, 0, WORLD_W - f.w)
 	f.oy = (WORLD_H - f.h) / 2 if f.h >= WORLD_H else clamp(int(math.round(g.cam.y)) - f.h / 2, 0, WORLD_H - f.h)
-
-	for sy in 0 ..< f.h {
-		y := sy + f.oy
-		row := f.px[sy * f.w:][:f.w]
-		slice.fill(row, Colour.Grass_A if (y + 10000 - 9) / 40 % 2 == 0 else .Grass_B)
-	}
-	W, H :: WORLD_W - 1, WORLD_H - 1
-	rect(f, -4000, -4000, 4000, 95, .Run_Off); rect(f, -4000, 804, 4000, 4000, .Run_Off)
-	rect(f, -4000, 0, 49, H, .Run_Off); rect(f, 622, 0, 4000, H, .Run_Off)
-	for i in 0 ..< 18 { // boards
-		c := BOARDS[i % 3]
-		rect(f, 50 + i * 32, 90, 50 + i * 32 + 31, 95, c); rect(f, 50 + i * 32, 804, 50 + i * 32 + 31, 809, c)
-	}
-
-	x0, x1, y0, y1 := int(X0), int(X1), int(Y0), int(Y1)
-	box(f, x0, y0, x1, y1)
-	rect(f, x0, int(CY), x1, int(CY), .Line)
-	arc(f, CX, CY, 64, nil)
-	rect(f, 335, 448, 337, 450, .Line)
-	box(f, 193, y0, 478, 216); box(f, 193, 682, 478, y1) // penalty areas [S]
-	box(f, 273, y0, 398, 158); box(f, 273, 740, 398, y1)
-	rect(f, 335, 187, 336, 188, .Line); rect(f, 335, 711, 336, 712, .Line)
-	arc(f, CX, 187, 64, proc(x, y: int) -> bool { return y > 216 })
-	arc(f, CX, 711, 64, proc(x, y: int) -> bool { return y < 682 })
-	for cx in ([2]f32{X0, X1}) do for cy in ([2]f32{Y0, Y1}) {
-		arc(f, cx, cy, 7, proc(x, y: int) -> bool { return x >= 81 && x <= 590 && y >= 129 && y <= 769 })
-		rect(f, int(cx), int(cy) - 11, int(cx), int(cy), .Marker); rect(f, int(cx) + 1, int(cy) - 11, int(cx) + 4, int(cy) - 8, .Red)
-	}
-
-	// Top goal stands behind the play.
-	draw_net(f, 106, 128)
-	rect(f, 300, 113, 368, 114, .Post); rect(f, 300, 114, 301, 129, .Post); rect(f, 367, 114, 368, 129, .Post)
+	draw_ground(f, g)
+	draw_goal_top(f)
 
 	b := &g.ball
 	bx, by := int(math.round(b.pos.x)), int(math.round(b.pos.y))
-	rect(f, bx + int(b.z / 2), by + int(b.z / 4) + 1, bx + int(b.z / 2) + 2, by + int(b.z / 4) + 2, .Shadow) // [S]
+	sx, sy := bx + int(b.z / 2) + 1, by + int(b.z / 4) + 1 // [S]
+	rect(f, sx, sy - 1, sx + 1, sy - 1, .Shadow); rect(f, sx - 1, sy, sx + 2, sy, .Shadow); rect(f, sx, sy + 1, sx + 1, sy + 1, .Shadow)
 
 	order: [22]int
 	for i in 0 ..< 22 do order[i] = i
@@ -188,23 +294,17 @@ draw_game :: proc(f: ^Frame, g: ^Game, human: int) {
 		return g.players[a].pos.y < g.players[b].pos.y
 	})
 	ball_done := false
-	draw_ball :: proc(f: ^Frame, b: ^Ball, bx, by: int) {
-		y := by - int(math.round(b.z))
-		rect(f, bx - 1, y - 3, bx + 2, y, .White)
-		plot(f, bx + (int(b.pos.x + b.pos.y) / 4) & 1, y - 1 - (int(b.pos.y) / 4) & 1, .Ball_Dark)
-	}
 	for i in order {
 		p := &g.players[i]
 		if !ball_done && p.pos.y > b.pos.y { draw_ball(f, b, bx, by); ball_done = true }
-		draw_player(f, p)
+		draw_player(f, g, p, i)
 	}
 	if !ball_done do draw_ball(f, b, bx, by)
 	for &t, i in g.teams {
+		if human >= 0 && i != human do continue // only yours carries a number
 		p := &g.players[t.controlled]
-		draw_number(f, int(p.pos.x), int(p.pos.y - p.z) - 19, data(p).number, .Marker if i == human else .White)
+		n := fmt.tprint(data(p).number)
+		draw_text(f, int(p.pos.x) - (len(n) * 4 - 1) / 2, int(p.pos.y - p.z) - 19, n, .White)
 	}
-
-	// Bottom goal is in front of the play.
-	draw_net(f, 754, 784)
-	rect(f, 300, 754, 368, 755, .Post); rect(f, 300, 755, 301, 769, .Post); rect(f, 367, 755, 368, 769, .Post)
+	draw_goal_bottom(f)
 }

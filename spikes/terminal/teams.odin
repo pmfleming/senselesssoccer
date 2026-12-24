@@ -64,7 +64,7 @@ TEAMS := [2]Team_Data {
 			{0.62, 0.60}, {0.02, 0.60}, {-0.62, 0.60}, {0.00, 0.72},
 		},
 		press_line = 0.35,
-		shirt = .Red, shorts = .Red_Dark, socks = .Red,
+		shirt = .Red, shorts = .Red, socks = .Red,
 	},
 	{
 		name = "MAN UTD", short = "MUN", formation = "4-2-3-1",
@@ -95,6 +95,6 @@ TEAMS := [2]Team_Data {
 		press_line = 0.70,
 		// Change strip so the two red sides can be told apart; colours are a
 		// placeholder, not the club's real one.
-		shirt = .White, shorts = .Navy, socks = .White,
+		shirt = .White, shorts = .Black, socks = .White,
 	},
 }
