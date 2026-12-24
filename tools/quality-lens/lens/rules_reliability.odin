@@ -1,0 +1,146 @@
+package lens
+
+import "core:fmt"
+import "core:odin/ast"
+import "core:strings"
+
+rule_discarded_error :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
+	for file in p.files {
+		if !rule_covers(rule, file) do continue
+		for node, i in file.tree {
+			statement, is_statement := node.node.derived.(^ast.Expr_Stmt)
+			if !is_statement do continue
+			if node.parent != NO_NODE {
+				if _, deferred := file.tree[node.parent].node.derived.(^ast.Defer_Stmt); deferred do continue
+			}
+			call := call_of(statement.expr)
+			if call == nil do continue
+			entity := callee_entity(file, call)
+			if entity == nil do continue
+			signature, ok := parse_signature(entity_type(file, entity))
+			if !ok || len(signature.results) == 0 do continue
+			last := signature.results[len(signature.results) - 1]
+			if !is_error_type(last, entity.pkg) do continue
+			report(p, rule, out, file, i, "%s returns %s, which is dropped", entity.name, last)
+		}
+	}
+	return
+}
+
+@(private = "file")
+is_error_type :: proc(type, callee_package: string) -> bool {
+	if type == "Allocator_Error" do return false
+	if callee_package == "posix" && type == "result" do return true
+	return strings.has_suffix(type, "Error") || strings.has_suffix(type, "Err") || strings.has_suffix(type, "Errno")
+}
+
+call_of :: proc(expr: ^ast.Expr) -> ^ast.Call_Expr {
+	#partial switch e in ast.unparen_expr(expr).derived {
+	case ^ast.Call_Expr: return e
+	case ^ast.Selector_Call_Expr: return e.call
+	}
+	return nil
+}
+
+rule_exit_skips_defer :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
+	for file in p.files {
+		if !rule_covers(rule, file) do continue
+		for node, i in file.tree {
+			call, is_call := node.node.derived.(^ast.Call_Expr)
+			if !is_call || node.owner == NO_NODE do continue
+			entity := callee_entity(file, call)
+			if entity == nil || (entity.name != "exit" && entity.name != "_exit") do continue
+			if entity.pkg != "os" && entity.pkg != "libc" && entity.pkg != "posix" && entity.pkg != "linux" do continue
+			lines := pending_defers(file, i)
+			if len(lines) == 0 do continue
+			report(p, rule, out, file, i, "%s skips the defer on line %s", entity.name, strings.join(lines, ", "))
+		}
+	}
+	return
+}
+
+// Lines of the defers that are waiting when the code at `index` runs.
+@(private = "file")
+pending_defers :: proc(file: ^Source_File, index: int) -> []string {
+	lines := make([dynamic]string)
+	call := file.tree[index].node
+	root := file.procs[file.tree[index].owner].node
+	for i := file.tree[index].parent; i != NO_NODE && i != root; i = file.tree[i].parent {
+		statements: []^ast.Stmt
+		#partial switch n in file.tree[i].node.derived {
+		case ^ast.Block_Stmt: statements = n.stmts
+		case ^ast.Case_Clause: statements = n.body
+		case ^ast.Defer_Stmt: return nil // it is itself running as cleanup
+		}
+		for statement in statements {
+			if statement.pos.offset >= call.pos.offset do break
+			deferred, is_defer := statement.derived.(^ast.Defer_Stmt)
+			if is_defer && !only_frees(deferred.stmt) do append(&lines, fmt.aprint(deferred.pos.line))
+		}
+	}
+	return lines[:]
+}
+
+@(private = "file")
+only_frees :: proc(statement: ^ast.Stmt) -> bool {
+	#partial switch s in statement.derived {
+	case ^ast.Block_Stmt:
+		for inner in s.stmts do if !only_frees(inner) do return false
+		return true
+	case ^ast.Expr_Stmt:
+		call := call_of(s.expr)
+		if call == nil do return false
+		ident := callee_ident(call)
+		return ident != nil && is_free_name(ident.name)
+	}
+	return false
+}
+
+is_free_name :: proc(name: string) -> bool {
+	return(
+		strings.has_prefix(name, "delete") ||
+		strings.has_prefix(name, "free") ||
+		strings.has_prefix(name, "mem_free") ||
+		strings.has_prefix(name, "destroy") ||
+		strings.has_suffix(name, "destroy") \
+	)
+}
+
+rule_unimplemented :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
+	for file in p.files {
+		if !rule_covers(rule, file) do continue
+		for node, i in file.tree {
+			call, is_call := node.node.derived.(^ast.Call_Expr)
+			if !is_call do continue
+			ident, is_ident := call.expr.derived.(^ast.Ident)
+			if !is_ident || (ident.name != "unimplemented" && ident.name != "unimplemented_contextless") do continue
+			report(p, rule, out, file, i, "%s() stops the program here", ident.name)
+		}
+	}
+	return
+}
+
+rule_test_without_check :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
+	can_fail :: proc(file: ^Source_File, site: Call_Site) -> bool {
+		if site.callee == nil do return true // unknown code may check
+		name := site.callee.name
+		switch site.callee.pkg {
+		case "testing": return strings.has_prefix(name, "expect") || strings.has_prefix(name, "fail")
+		case "log": return strings.has_prefix(name, "error") || strings.has_prefix(name, "fatal") || strings.has_prefix(name, "panic") || strings.has_prefix(name, "assert") || strings.has_prefix(name, "ensure")
+		}
+		if strings.has_prefix(name, "assert") || strings.has_prefix(name, "ensure") || strings.has_prefix(name, "panic") do return true
+		if site.target != nil do return false
+		// Code outside the project that receives the test may fail it.
+		for argument in site.call.args do if expr_type(file, argument) == "^T" do return true
+		return false
+	}
+	for file in p.files {
+		if !rule_covers(rule, file) do continue
+		for procedure, index in file.procs {
+			if !procedure.is_test || is_inactive(file, procedure.name_offset) do continue
+			if _, found := reaches(p, file, procedure.node, file.tree[procedure.node].end, index, can_fail); found do continue
+			report(p, rule, out, file, procedure.node, "%s checks nothing", procedure.name)
+		}
+	}
+	return
+}
