@@ -1,0 +1,30 @@
+// For the game beside this project. It writes nothing into the game: the
+// report and the baseline land in this project's build directory.
+{
+	version: 1,
+	project_root: "../../senselesssoccer",
+	output_dir: "../build/senselesssoccer",
+	exclude: ["research/**"],
+
+	gates: {
+		// The code is deliberately denser than odinfmt's style.
+		format: "off",
+		// The terminal version checks itself with a flag of its own, not @(test).
+		test: "optional",
+	},
+
+	architecture: [
+		{
+			id: "simulation-is-pure",
+			files: ["spikes/terminal/sim.odin", "spikes/terminal/teams.odin"],
+			deny_imports: ["core:os", "core:sys/**", "core:time", "core:math/rand", "vendor:**"],
+			deny_files: [
+				"spikes/terminal/term.odin",
+				"spikes/terminal/encode.odin",
+				"spikes/terminal/draw.odin",
+				"spikes/terminal/main.odin",
+			],
+			reason: "The same input must always give the same match, so the simulation knows nothing of clocks, chance, files or the screen.",
+		},
+	],
+}

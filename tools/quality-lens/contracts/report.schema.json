@@ -1,0 +1,713 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "oqlens report",
+	"description": "What one command found. Three kinds of evidence stay apart: gates, findings of kind static, and findings of kind signal. A section the command did not look at is empty, which does not mean clean.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": [
+		"schema",
+		"tool_version",
+		"generated_at",
+		"command",
+		"sections",
+		"project",
+		"toolchain",
+		"complete",
+		"gaps",
+		"gates",
+		"rules",
+		"findings",
+		"measurements",
+		"baseline",
+		"decision"
+	],
+	"properties": {
+		"schema": {
+			"const": "oqlens.report/1"
+		},
+		"tool_version": {
+			"type": "string"
+		},
+		"generated_at": {
+			"type": "string",
+			"description": "RFC 3339, UTC"
+		},
+		"command": {
+			"type": "string",
+			"enum": [
+				"verify",
+				"measure",
+				"findings",
+				"check",
+				"baseline"
+			]
+		},
+		"sections": {
+			"type": "array",
+			"items": {
+				"type": "string",
+				"enum": [
+					"gates",
+					"measurements",
+					"findings"
+				]
+			},
+			"description": "What this command looked at."
+		},
+		"project": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"root",
+				"config",
+				"packages",
+				"files",
+				"procedures"
+			],
+			"properties": {
+				"root": {
+					"type": "string"
+				},
+				"config": {
+					"type": "string",
+					"description": "Empty when the defaults are in use."
+				},
+				"packages": {
+					"type": "integer"
+				},
+				"files": {
+					"type": "integer"
+				},
+				"procedures": {
+					"type": "integer"
+				}
+			}
+		},
+		"toolchain": {
+			"type": "string",
+			"description": "Output of odin version, or empty when it did not run."
+		},
+		"complete": {
+			"type": "boolean",
+			"description": "False when any evidence is missing."
+		},
+		"gaps": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"scope",
+					"reason"
+				],
+				"properties": {
+					"scope": {
+						"type": "string"
+					},
+					"reason": {
+						"type": "string"
+					}
+				}
+			},
+			"description": "Evidence that could not be collected."
+		},
+		"gates": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/gate"
+			}
+		},
+		"rules": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/rule"
+			}
+		},
+		"findings": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/finding"
+			}
+		},
+		"measurements": {
+			"$ref": "#/$defs/measurements"
+		},
+		"baseline": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"path",
+				"accepted",
+				"stale"
+			],
+			"properties": {
+				"path": {
+					"type": "string",
+					"description": "Empty when no baseline is in use."
+				},
+				"accepted": {
+					"type": "integer",
+					"description": "Findings of this run that it covers."
+				},
+				"stale": {
+					"type": "integer",
+					"description": "Entries that match nothing any more."
+				}
+			}
+		},
+		"decision": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"status",
+				"exit_code",
+				"reasons"
+			],
+			"properties": {
+				"status": {
+					"type": "string",
+					"enum": [
+						"pass",
+						"fail",
+						"incomplete"
+					]
+				},
+				"exit_code": {
+					"type": "integer",
+					"enum": [
+						0,
+						1,
+						2,
+						3
+					]
+				},
+				"reasons": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				}
+			}
+		}
+	},
+	"$defs": {
+		"gate": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"gate",
+				"package",
+				"status",
+				"required",
+				"reason",
+				"details",
+				"command",
+				"seconds"
+			],
+			"properties": {
+				"gate": {
+					"type": "string",
+					"enum": [
+						"format",
+						"check",
+						"vet",
+						"test",
+						"test_sanitized"
+					]
+				},
+				"package": {
+					"type": "string"
+				},
+				"status": {
+					"type": "string",
+					"enum": [
+						"pass",
+						"fail",
+						"not_run"
+					]
+				},
+				"required": {
+					"type": "boolean"
+				},
+				"reason": {
+					"type": "string"
+				},
+				"details": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"command": {
+					"type": "string"
+				},
+				"seconds": {
+					"type": "number"
+				}
+			}
+		},
+		"rule": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"id",
+				"level",
+				"status",
+				"files_evaluated",
+				"files_total",
+				"findings",
+				"reason"
+			],
+			"properties": {
+				"id": {
+					"type": "string"
+				},
+				"level": {
+					"type": "string",
+					"enum": [
+						"error",
+						"warning",
+						"info",
+						"off"
+					]
+				},
+				"status": {
+					"type": "string",
+					"enum": [
+						"evaluated",
+						"partial",
+						"not_evaluated",
+						"off"
+					]
+				},
+				"files_evaluated": {
+					"type": "integer"
+				},
+				"files_total": {
+					"type": "integer"
+				},
+				"findings": {
+					"type": "integer"
+				},
+				"reason": {
+					"type": "string"
+				}
+			}
+		},
+		"finding": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"rule",
+				"level",
+				"kind",
+				"file",
+				"line",
+				"column",
+				"procedure",
+				"class",
+				"message",
+				"fingerprint",
+				"status"
+			],
+			"properties": {
+				"rule": {
+					"type": "string"
+				},
+				"level": {
+					"type": "string",
+					"enum": [
+						"error",
+						"warning",
+						"info"
+					]
+				},
+				"kind": {
+					"type": "string",
+					"enum": [
+						"static",
+						"signal"
+					],
+					"description": "A signal is a reason to look, not a defect."
+				},
+				"file": {
+					"type": "string"
+				},
+				"line": {
+					"type": "integer"
+				},
+				"column": {
+					"type": "integer"
+				},
+				"procedure": {
+					"type": "string"
+				},
+				"class": {
+					"type": "string",
+					"enum": [
+						"project",
+						"test"
+					]
+				},
+				"message": {
+					"type": "string"
+				},
+				"fingerprint": {
+					"type": "string",
+					"description": "Stays the same when unrelated lines move."
+				},
+				"status": {
+					"type": "string",
+					"enum": [
+						"new",
+						"baseline"
+					]
+				}
+			}
+		},
+		"measurements": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"files",
+				"procedures",
+				"clones",
+				"coupling",
+				"churn",
+				"hotspots"
+			],
+			"properties": {
+				"files": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"file",
+							"class",
+							"source_lines",
+							"parsed",
+							"typed"
+						],
+						"properties": {
+							"file": {
+								"type": "string"
+							},
+							"class": {
+								"type": "string",
+								"enum": [
+									"project",
+									"test"
+								]
+							},
+							"source_lines": {
+								"type": "integer"
+							},
+							"parsed": {
+								"type": "boolean"
+							},
+							"typed": {
+								"type": "boolean",
+								"description": "False when the compiler did not cover the file."
+							}
+						}
+					}
+				},
+				"procedures": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"file",
+							"line",
+							"procedure",
+							"class",
+							"lines",
+							"statements",
+							"parameters",
+							"nesting",
+							"cyclomatic",
+							"cognitive"
+						],
+						"properties": {
+							"file": {
+								"type": "string"
+							},
+							"line": {
+								"type": "integer"
+							},
+							"procedure": {
+								"type": "string"
+							},
+							"class": {
+								"type": "string",
+								"enum": [
+									"project",
+									"test"
+								]
+							},
+							"lines": {
+								"type": "integer"
+							},
+							"statements": {
+								"type": "integer"
+							},
+							"parameters": {
+								"type": "integer"
+							},
+							"nesting": {
+								"type": "integer"
+							},
+							"cyclomatic": {
+								"type": "integer"
+							},
+							"cognitive": {
+								"type": "integer"
+							}
+						}
+					}
+				},
+				"clones": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"groups",
+						"duplicated_lines",
+						"source_lines",
+						"percent"
+					],
+					"properties": {
+						"groups": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": [
+									"tokens",
+									"instances"
+								],
+								"properties": {
+									"tokens": {
+										"type": "integer"
+									},
+									"instances": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"additionalProperties": false,
+											"required": [
+												"file",
+												"start_line",
+												"end_line",
+												"procedure"
+											],
+											"properties": {
+												"file": {
+													"type": "string"
+												},
+												"start_line": {
+													"type": "integer"
+												},
+												"end_line": {
+													"type": "integer"
+												},
+												"procedure": {
+													"type": "string"
+												}
+											}
+										}
+									}
+								}
+							}
+						},
+						"duplicated_lines": {
+							"type": "integer"
+						},
+						"source_lines": {
+							"type": "integer"
+						},
+						"percent": {
+							"type": "number"
+						}
+					}
+				},
+				"coupling": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"packages",
+						"files",
+						"cycles"
+					],
+					"properties": {
+						"packages": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": [
+									"package",
+									"name",
+									"program",
+									"files",
+									"uses",
+									"used_by",
+									"external"
+								],
+								"properties": {
+									"package": {
+										"type": "string"
+									},
+									"name": {
+										"type": "string"
+									},
+									"program": {
+										"type": "boolean"
+									},
+									"files": {
+										"type": "integer"
+									},
+									"uses": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"used_by": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"external": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						},
+						"files": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": [
+									"file",
+									"known",
+									"uses",
+									"used_by",
+									"in_cycle"
+								],
+								"properties": {
+									"file": {
+										"type": "string"
+									},
+									"known": {
+										"type": "boolean"
+									},
+									"uses": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"used_by": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"in_cycle": {
+										"type": "boolean"
+									}
+								}
+							}
+						},
+						"cycles": {
+							"type": "array",
+							"items": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				},
+				"churn": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"status",
+						"reason",
+						"commits",
+						"files"
+					],
+					"properties": {
+						"status": {
+							"type": "string",
+							"enum": [
+								"available",
+								"limited",
+								"unavailable",
+								""
+							]
+						},
+						"reason": {
+							"type": "string"
+						},
+						"commits": {
+							"type": "integer"
+						},
+						"files": {
+							"type": "object",
+							"additionalProperties": {
+								"type": "integer"
+							}
+						}
+					}
+				},
+				"hotspots": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"file",
+							"line",
+							"procedure",
+							"cognitive",
+							"commits",
+							"score"
+						],
+						"properties": {
+							"file": {
+								"type": "string"
+							},
+							"line": {
+								"type": "integer"
+							},
+							"procedure": {
+								"type": "string"
+							},
+							"cognitive": {
+								"type": "integer"
+							},
+							"commits": {
+								"type": "integer",
+								"description": "That touched the file."
+							},
+							"score": {
+								"type": "integer",
+								"description": "cognitive times commits, only for ranking."
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}

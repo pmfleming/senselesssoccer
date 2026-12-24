@@ -1,0 +1,35 @@
+// A starting point: copy to the root of a project as oqlens.json5.
+// Everything left out keeps the default shown in contracts/config.schema.json
+// or by reading default_config in lens/config.odin.
+{
+	version: 1,
+	project_root: ".",
+	output_dir: "build/oqlens",
+	baseline: "oqlens-baseline.json",
+
+	// New findings of this level or above fail `oqlens check`.
+	fail_on: "warning",
+
+	gates: {
+		format: "required",
+		check: "required",
+		vet: "required",
+		test: "required",
+		// Slower: the tests again with AddressSanitizer.
+		test_sanitized: "optional",
+	},
+
+	rules: {
+		// "odin.reliability.unimplemented": {level: "error"},
+		// "odin.error.discarded": {exclude: ["tools/**"]},
+	},
+
+	architecture: [
+		{
+			id: "core-does-no-io",
+			files: ["core/**"],
+			deny_imports: ["core:os", "core:sys/**", "vendor:**"],
+			reason: "The core must run in tests without a machine around it.",
+		},
+	],
+}

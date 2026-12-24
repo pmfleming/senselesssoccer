@@ -1,0 +1,47 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "oqlens baseline",
+	"type": "object",
+	"additionalProperties": false,
+	"required": [
+		"schema",
+		"findings"
+	],
+	"properties": {
+		"schema": {
+			"const": "oqlens.baseline/1"
+		},
+		"findings": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"fingerprint",
+					"rule",
+					"file",
+					"procedure",
+					"message"
+				],
+				"properties": {
+					"fingerprint": {
+						"type": "string",
+						"description": "The only field that is compared."
+					},
+					"rule": {
+						"type": "string"
+					},
+					"file": {
+						"type": "string"
+					},
+					"procedure": {
+						"type": "string"
+					},
+					"message": {
+						"type": "string"
+					}
+				}
+			}
+		}
+	}
+}

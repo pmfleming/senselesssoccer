@@ -1,0 +1,267 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "oqlens config (oqlens.json5)",
+	"description": "Every field is optional. Unknown fields are rejected.",
+	"type": "object",
+	"additionalProperties": false,
+	"properties": {
+		"version": {
+			"const": 1
+		},
+		"project_root": {
+			"type": "string",
+			"description": "Relative to the config file."
+		},
+		"output_dir": {
+			"type": "string",
+			"description": "Where <command>.json is written; nothing is written when empty."
+		},
+		"packages": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			},
+			"description": "Package directories to look at. `*` stays within a segment, `**` crosses segments. Default: all."
+		},
+		"exclude": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			},
+			"description": "Files and directories to skip."
+		},
+		"test_files": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			},
+			"description": "Files that count as tests."
+		},
+		"collections": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "string"
+			},
+			"description": "Extra library collections, name to directory."
+		},
+		"odin_args": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			},
+			"description": "Extra arguments for every odin command, such as defines."
+		},
+		"timeout_seconds": {
+			"type": "integer",
+			"description": "For each command."
+		},
+		"baseline": {
+			"type": "string",
+			"description": "File of accepted findings."
+		},
+		"fail_on": {
+			"type": "string",
+			"enum": [
+				"error",
+				"warning"
+			],
+			"description": "New findings of this level or above fail the command."
+		},
+		"require_complete": {
+			"type": "boolean",
+			"description": "When false, missing evidence is reported but exits 0."
+		},
+		"gates": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"format": {
+					"type": "string",
+					"enum": [
+						"required",
+						"optional",
+						"off"
+					]
+				},
+				"check": {
+					"type": "string",
+					"enum": [
+						"required",
+						"optional",
+						"off"
+					]
+				},
+				"vet": {
+					"type": "string",
+					"enum": [
+						"required",
+						"optional",
+						"off"
+					]
+				},
+				"test": {
+					"type": "string",
+					"enum": [
+						"required",
+						"optional",
+						"off"
+					]
+				},
+				"test_sanitized": {
+					"type": "string",
+					"enum": [
+						"required",
+						"optional",
+						"off"
+					]
+				},
+				"vet_flags": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"sanitizer": {
+					"type": "string",
+					"enum": [
+						"address",
+						"memory",
+						"thread"
+					]
+				},
+				"fail_on_bad_memory": {
+					"type": "boolean",
+					"description": "Leaks and bad frees seen by the test runner fail the test gate."
+				}
+			}
+		},
+		"limits": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"level": {
+					"type": "string",
+					"enum": [
+						"error",
+						"warning",
+						"info"
+					]
+				},
+				"cyclomatic": {
+					"type": "integer"
+				},
+				"cognitive": {
+					"type": "integer"
+				},
+				"nesting": {
+					"type": "integer"
+				},
+				"parameters": {
+					"type": "integer"
+				},
+				"statements": {
+					"type": "integer"
+				},
+				"file_lines": {
+					"type": "integer"
+				},
+				"duplication_percent": {
+					"type": "number"
+				}
+			},
+			"description": "A value above its limit is a signal. 0 switches the limit off."
+		},
+		"clones": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"min_tokens": {
+					"type": "integer"
+				},
+				"min_lines": {
+					"type": "integer"
+				}
+			}
+		},
+		"rules": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"level": {
+						"type": "string",
+						"enum": [
+							"error",
+							"warning",
+							"info",
+							"off"
+						]
+					},
+					"exclude": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Files the rule does not report on."
+					}
+				}
+			},
+			"description": "By rule id; see oqlens rules."
+		},
+		"architecture": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"id",
+					"files"
+				],
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "Reported as architecture.<id>."
+					},
+					"files": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"except": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"deny_imports": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Import paths such as core:os or vendor:**."
+					},
+					"deny_files": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Files whose declarations must not be used."
+					},
+					"reason": {
+						"type": "string"
+					},
+					"level": {
+						"type": "string",
+						"enum": [
+							"error",
+							"warning",
+							"info"
+						]
+					}
+				}
+			}
+		}
+	}
+}
