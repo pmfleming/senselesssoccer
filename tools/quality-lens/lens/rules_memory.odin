@@ -169,7 +169,14 @@ follow_use :: proc(file: ^Source_File, index: int, fate: ^Local_Fate) {
 		#partial switch n in node.derived {
 		case ^ast.Paren_Expr, ^ast.Slice_Expr:
 			if slice, ok := node.derived.(^ast.Slice_Expr); ok && &slice.expr.expr_base != file.tree[child].node do return
-		case ^ast.Selector_Expr, ^ast.Deref_Expr:
+		case ^ast.Selector_Expr:
+			if n.field.name == "allocator" {
+				// Given an allocator of its own, likely an arena.
+				fate.escapes = true
+				return
+			}
+			inside = true
+		case ^ast.Deref_Expr:
 			inside = true
 		case ^ast.Index_Expr:
 			if &n.expr.expr_base != file.tree[child].node do return
@@ -183,7 +190,7 @@ follow_use :: proc(file: ^Source_File, index: int, fate: ^Local_Fate) {
 			if !is_call { fate.escapes = !inside; return }
 			if &call.expr.expr_base == file.tree[child].node { fate.escapes = !inside; return }
 			if inside && !address do return
-			follow_argument(file, call, fate)
+			follow_argument(file, call, &call.args[0].expr_base == file.tree[child].node, fate)
 			return
 		case ^ast.Range_Stmt:
 			return
@@ -205,7 +212,7 @@ follow_use :: proc(file: ^Source_File, index: int, fate: ^Local_Fate) {
 }
 
 @(private = "file")
-follow_argument :: proc(file: ^Source_File, call: ^ast.Call_Expr, fate: ^Local_Fate) {
+follow_argument :: proc(file: ^Source_File, call: ^ast.Call_Expr, is_first: bool, fate: ^Local_Fate) {
 	entity := callee_entity(file, call)
 	if entity == nil {
 		fate.escapes = true
@@ -219,6 +226,7 @@ follow_argument :: proc(file: ^Source_File, call: ^ast.Call_Expr, fate: ^Local_F
 		fate.freed = true
 	case entity.pkg == "runtime":
 		switch {
+		case !is_first: fate.escapes = true // stored in another container
 		case strings.has_prefix(name, "append") || strings.has_prefix(name, "inject") || strings.has_prefix(name, "assign"):
 			fate.grown_by = "append"
 		case strings.has_prefix(name, "reserve") || strings.has_prefix(name, "resize"):

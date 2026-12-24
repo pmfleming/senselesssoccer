@@ -62,6 +62,16 @@ RULES := [?]Rule {
 		run = rule_exit_skips_defer,
 	},
 	{
+		id = "odin.reliability.defer-changes-result",
+		level = "warning",
+		needs = .Types,
+		summary = "A named result is assigned inside a defer, which does not change what is returned.",
+		rationale = "Odin copies the results before it runs the defers, unlike Go. An error or cleanup result set there is silently lost. The compiler rejects `defer x = 1` but accepts it behind an `if`, after another statement in a block, or to a field.",
+		source = "The compiler's own message for the simple form: \"Assignments to named return values within 'defer' will not affect the value that is returned\". The other forms were checked by running them with dev-2026-11.",
+		limits = "Writes through a pointer, slice, map or dynamic array do reach the caller and are not reported. Neither is a defer in an inner block, which can run before the return.",
+		run = rule_defer_changes_result,
+	},
+	{
 		id = "odin.reliability.unimplemented",
 		level = "warning",
 		needs = .Syntax,

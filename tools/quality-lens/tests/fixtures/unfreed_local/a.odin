@@ -73,3 +73,11 @@ inner_values :: proc(n: int) -> int {
 	first := nodes[0]
 	return first.value
 }
+
+into_another :: proc(all: ^[dynamic]^Node, n: int, allocator := context.allocator) {
+	node := new(Node)
+	append(all, node)
+	list: [dynamic]int
+	list.allocator = allocator
+	append(&list, n)
+}

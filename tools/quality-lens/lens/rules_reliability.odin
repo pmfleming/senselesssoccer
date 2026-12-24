@@ -114,6 +114,58 @@ is_free_name :: proc(name: string) -> bool {
 	)
 }
 
+rule_defer_changes_result :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
+	for file in p.files {
+		if !rule_covers(rule, file) do continue
+		for node, i in file.tree {
+			assign, is_assign := node.node.derived.(^ast.Assign_Stmt)
+			if !is_assign || node.owner == NO_NODE || !inside_outermost_defer(file, i) do continue
+			results := file.procs[node.owner].lit.type.results
+			if results == nil do continue
+			for left in assign.lhs {
+				ident := assigned_variable(file, left)
+				if ident == nil do continue
+				entity := entity_at(file, ident.pos.offset)
+				if entity == nil || entity.kind != .Parameter do continue
+				if entity.offset < results.pos.offset || entity.offset >= results.end.offset do continue
+				report(p, rule, out, file, i, "%s is a result, and this defer runs after it was copied to the caller", ident.name)
+			}
+		}
+	}
+	return
+}
+
+// Only a defer in the outermost scope always runs at the return. One in an
+// inner block also runs when that block ends, and then the write counts.
+@(private = "file")
+inside_outermost_defer :: proc(file: ^Source_File, index: int) -> bool {
+	root := file.procs[file.tree[index].owner].node
+	for i := file.tree[index].parent; i != NO_NODE && i != root; i = file.tree[i].parent {
+		if _, is_defer := file.tree[i].node.derived.(^ast.Defer_Stmt); is_defer {
+			body := file.tree[i].parent
+			return body != NO_NODE && file.tree[body].parent == root
+		}
+	}
+	return false
+}
+
+// The variable whose own memory an assignment changes, or nil when it writes
+// through a reference.
+@(private = "file")
+assigned_variable :: proc(file: ^Source_File, left: ^ast.Expr) -> ^ast.Ident {
+	base: ^ast.Expr
+	#partial switch e in left.derived {
+	case ^ast.Ident: return e
+	case ^ast.Paren_Expr: return assigned_variable(file, e.expr)
+	case ^ast.Selector_Expr: base = e.expr
+	case ^ast.Index_Expr: base = e.expr
+	case: return nil
+	}
+	type := expr_type(file, base)
+	for prefix in ([?]string{"^", "[]", "[^]", "[dynamic", "map["}) do if strings.has_prefix(type, prefix) do return nil
+	return assigned_variable(file, base) if type != "" else nil
+}
+
 rule_unimplemented :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
 	for file in p.files {
 		if !rule_covers(rule, file) do continue

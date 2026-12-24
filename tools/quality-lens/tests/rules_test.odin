@@ -17,6 +17,7 @@ RULE_FIXTURES := []string {
 	"bounds_check",
 	"exit_defer",
 	"unimplemented",
+	"defer_result",
 	"globals",
 	"globals_library",
 	"partial_switch",
