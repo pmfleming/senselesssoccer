@@ -41,6 +41,11 @@ mesh :: proc(f: ^Frame, x0, y0, x1, y1: int, c: Colour) {
 	}
 }
 
+two_tone :: proc(f: ^Frame, x0, y0, x1, y1: int, even, odd: Colour) {
+	rect(f, x0, y0, x1, y1, odd)
+	mesh(f, x0, y0, x1, y1, even)
+}
+
 box :: proc(f: ^Frame, x0, y0, x1, y1: int) {
 	rect(f, x0, y0, x1, y0, .White); rect(f, x0, y1, x1, y1, .White)
 	rect(f, x0, y0, x0, y1, .White); rect(f, x1, y0, x1, y1, .White)
@@ -112,20 +117,10 @@ draw_player :: proc(f: ^Frame, g: ^Game, p: ^Player, index: int) {
 		rect(f, x - 1, y - 26, x + 1, y - 21, .Yellow if g.card == .Yellow else .Red)
 	}
 	if p.state != .Normal {
-		// Slides go feet first, headers and dives head first.
-		head_first := p.state == .Header || p.state == .Dive
 		for i in 0 ..< 11 do plot(f, x - 4 + i, y + 2, .Shadow)
-		if p.facing == 0 || p.facing == 4 {
-			down := (p.facing == 4) == head_first
-			for row, j in FLAT do for ch, i in row {
-				if c, ok := figure_colour(ch, p); ok do plot(f, x - 3 + j, y - z + (6 - i if down else i - 7), c)
-			}
-			return
-		}
-		draw_rows(f, p, FLAT[:], x - 6, y - z - 4, (p.facing < 4) == head_first)
+		draw_lying(f, p, x, y - z)
 		return
 	}
-
 	// Together, right, together, left; faster when he runs faster [S].
 	step := 0
 	if p.moving {
@@ -133,22 +128,25 @@ draw_player :: proc(f: ^Frame, g: ^Game, p: ^Player, index: int) {
 		step = STRIDE[(g.tick + index * 5) / delay % 4]
 	}
 	cast_shadow(f, x, y - 1)
-	top := y - z - 11
 	mirror := p.facing > 4
-	upper: ^[9]string
-	switch p.facing {
-	case 0: upper = &UPPER_N
-	case 1, 7: upper = &UPPER_NE
-	case 2, 6: upper = &UPPER_E
-	case 3, 5: upper = &UPPER_SE
-	case: upper = &UPPER_S
-	}
-	draw_rows(f, p, upper[:], x - 4, top, mirror)
-	legs := LEGS_UP[step] if p.facing == 0 || p.facing == 4 else LEGS_SIDE[step]
-	draw_rows(f, p, legs[:], x - 4, top + 9, mirror)
+	turn := 8 - p.facing if mirror else p.facing // 0 is up the pitch, 4 down it
+	legs := LEGS_SIDE[step] if turn % 4 != 0 else LEGS_UP[step]
+	draw_rows(f, p, UPPER[turn][:], x - 4, y - z - 11, mirror)
+	draw_rows(f, p, legs[:], x - 4, y - z - 2, mirror)
 }
 
-STRIDE := [4]int{0, 1, 0, 2}
+// Slides go feet first, headers and dives head first.
+draw_lying :: proc(f: ^Frame, p: ^Player, x, y: int) {
+	head_first := p.state == .Header || p.state == .Dive
+	if p.facing % 4 != 0 {
+		draw_rows(f, p, FLAT[:], x - 6, y - 4, (p.facing < 4) == head_first)
+		return
+	}
+	down := (p.facing == 4) == head_first
+	for row, j in FLAT do for ch, i in row {
+		if c, ok := figure_colour(ch, p); ok do plot(f, x - 3 + j, y + (6 - i if down else i - 7), c)
+	}
+}
 
 draw_text :: proc(f: ^Frame, x, y: int, s: string, c: Colour) {
 	x := x
@@ -177,20 +175,24 @@ crowd_pixel :: proc(x, y, tick: int, excited: bool) -> Colour {
 	for k := 1; k >= 0; k -= 1 {
 		row := y / 8 + k
 		sx := x + (row & 1) * 4
-		seat := sx / 8
-		h := hash(seat, row)
-		jump := 0
-		if excited || h % 7 == 0 do jump = 2 if (tick / 12 + int(h >> 8)) & 1 == 0 else 0
-		lx, ly := sx % 8, y - row * 8 + 5 + jump
-		if lx == 7 || ly < 0 do continue
-		if ly < 5 && lx >= 2 && lx <= 5 {
-			if ly < 2 || h % 5 == 0 && ly < 3 do return .Black if h % 4 != 0 else .Ginger if h % 8 == 0 else .Brick
-			return .Skin
-		}
-		if ly > 9 || ly > 6 && (lx == 0 || lx == 6) do return .Black // gaps between people
-		if ly >= 5 do return SHIRTS[(h >> 4) % 8]
+		h := hash(sx / 8, row)
+		up := (excited || h % 7 == 0) && (tick / 12 + int(h >> 8)) & 1 == 0
+		if c, ok := fan_pixel(h, sx % 8, y - row * 8 + (7 if up else 5)); ok do return c
 	}
 	return .Black
+}
+
+// One of the crowd, seven wide: hair, face, shirt, and the gap to the next.
+fan_pixel :: proc(h: u32, x, y: int) -> (c: Colour, ok: bool) {
+	switch {
+	case x == 7 || y < 0: return
+	case y >= 5:
+		gap := y > 9 || y > 6 && (x == 0 || x == 6)
+		return .Black if gap else SHIRTS[(h >> 4) % 8], true
+	case x < 2 || x > 5: return
+	case y < 2 || y == 2 && h % 5 == 0: return .Black if h % 4 != 0 else .Ginger if h % 8 == 0 else .Brick, true
+	}
+	return .Skin, true
 }
 
 draw_stand :: proc(f: ^Frame, g: ^Game, y0, y1: int) {
@@ -217,11 +219,9 @@ draw_goal_top :: proc(f: ^Frame) {
 	// The frame's shadow falls down and to the right, on both sides of the line.
 	for k in 0 ..< 10 do mesh(f, 370, 119 + k, 371 + k * 2, 119 + k, .Shadow)
 	for k in 1 ..< 8 do mesh(f, 302 + k * 2, 129 + k, 390, 129 + k, .Shadow)
-	for k in 0 ..< 6 do for x in 303 + k / 2 ..= 366 - k / 2 do plot(f, x, 112 - k, .White if (x + k) & 1 == 0 else .Grey)
-	for y in 115 ..= 128 do for x in 303 ..= 366 {
-		back := y < 121
-		plot(f, x, y, (Colour.Grey if back else .Shadow) if (x + y) & 1 == 0 else (.Net if back else .Black))
-	}
+	for k in 0 ..< 6 do two_tone(f, 303 + k / 2, 112 - k, 366 - k / 2, 112 - k, .White, .Grey)
+	two_tone(f, 303, 115, 366, 120, .Grey, .Net)
+	two_tone(f, 303, 121, 366, 128, .Shadow, .Black)
 	rect(f, 300, 113, 369, 113, .White); rect(f, 302, 114, 367, 114, .Black)
 	rect(f, 300, 113, 301, 129, .White); rect(f, 302, 114, 302, 128, .Black)
 	rect(f, 367, 113, 368, 129, .White); rect(f, 369, 114, 369, 129, .Black)
@@ -229,10 +229,8 @@ draw_goal_top :: proc(f: ^Frame) {
 
 draw_goal_bottom :: proc(f: ^Frame) {
 	for y in 756 ..= 767 do for x in 302 ..= 366 do if y & 1 == 0 && (x + y / 2) & 1 == 0 do plot(f, x, y, .Net)
-	for y in 768 ..= 783 do for x in 302 ..= 366 {
-		dark := y > 773 && (x + y) & 1 == 0
-		plot(f, x, y, .Dark_Grey if dark else .Grey)
-	}
+	rect(f, 302, 768, 366, 773, .Grey)
+	two_tone(f, 302, 774, 366, 783, .Dark_Grey, .Grey)
 	rect(f, 300, 754, 368, 754, .White); rect(f, 302, 755, 366, 755, .Black)
 	rect(f, 300, 754, 301, 783, .White); rect(f, 367, 754, 368, 783, .White)
 	rect(f, 369, 755, 369, 783, .Black)

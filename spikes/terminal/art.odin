@@ -19,15 +19,19 @@ PALETTE := [Colour][3]u8 {
 }
 
 // Upper bodies: h hair, s skin, d dark skin, S shirt, T shorts. Nine wide.
-UPPER_N := [9]string{"...hhh...", "..hhhhh..", "..hhhhh..", "...hhh...", ".SSSSSSS.", "SSSSSSSSS", "s.SSSSS.s", "..TTTTT..", "..TTTTT.."}
-UPPER_NE := [9]string{"...hhh...", "..hhhhh..", "..hhhhs..", "...hhs...", "..SSSSS..", ".SSSSSSS.", ".sSSSSSs.", "..TTTT...", "..TTTTT.."}
-UPPER_E := [9]string{"...hhh...", "..hhhhh..", "..hhsds..", "...sss...", "...SSS...", "..SSSSS..", "..SSsSS..", "...TsT...", "...TTTT.."}
-UPPER_SE := [9]string{"...hhh...", "..hhhhh..", "..hsdss..", "...sss...", "..SSSSS..", ".SSSSSSS.", ".sSSSSSs.", "...TTTT..", "..TTTTT.."}
-UPPER_S := [9]string{"...hhh...", "..hhhhh..", "..hdsdh..", "...sss...", ".SSSSSSS.", "SSSSSSSSS", "s.SSSSS.s", "..TTTTT..", "..TTTTT.."}
+// North round to south by way of east; the western ones are mirrored.
+UPPER := [5][9]string{
+	{"...hhh...", "..hhhhh..", "..hhhhh..", "...hhh...", ".SSSSSSS.", "SSSSSSSSS", "s.SSSSS.s", "..TTTTT..", "..TTTTT.."},
+	{"...hhh...", "..hhhhh..", "..hhhhs..", "...hhs...", "..SSSSS..", ".SSSSSSS.", ".sSSSSSs.", "..TTTT...", "..TTTTT.."},
+	{"...hhh...", "..hhhhh..", "..hhsds..", "...sss...", "...SSS...", "..SSSSS..", "..SSsSS..", "...TsT...", "...TTTT.."},
+	{"...hhh...", "..hhhhh..", "..hsdss..", "...sss...", "..SSSSS..", ".SSSSSSS.", ".sSSSSSs.", "...TTTT..", "..TTTTT.."},
+	{"...hhh...", "..hhhhh..", "..hdsdh..", "...sss...", ".SSSSSSS.", "SSSSSSSSS", "s.SSSSS.s", "..TTTTT..", "..TTTTT.."},
+}
 
 // Three frames: legs together, right leg forward, left leg forward.
 LEGS_UP := [3][3]string{{"..s...s..", "..k...k..", "..b...b.."}, {"..s...k..", "..k...b..", "..b......"}, {"..k...s..", "..b...k..", "......b.."}}
 LEGS_SIDE := [3][3]string{{"....s....", "....k....", "....bb..."}, {"..s..s...", ".k....k..", ".b....bb."}, {"...s.s...", "...kk....", "..b.bb..."}}
+STRIDE := [4]int{0, 1, 0, 2}
 
 // Sliding, falling, diving: along the pitch and across it.
 FLAT := [6]string{".........bb..", "hhh.SSSTTkk..", "hhssSSSSTTs..", "hhssSSSSTTTkb", "hhh.SSSSTTskb", "....ss......."}
