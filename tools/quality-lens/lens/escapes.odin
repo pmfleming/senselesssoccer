@@ -134,3 +134,8 @@ is_error :: proc(file: ^Source_File, expr: ^ast.Expr) -> bool {
 	_, type := returned_error(file, expr)
 	return type != ""
 }
+
+count_escapes :: proc(escapes: []Escape, kind, class: string) -> (count: int) {
+	for escape in escapes do if escape.kind == kind && escape.class == class do count += 1
+	return
+}

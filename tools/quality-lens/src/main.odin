@@ -13,7 +13,7 @@ HELP :: `oqlens: code-quality evidence for Odin projects
 Usage: oqlens <command> [options]
 
   verify     run the gates: odinfmt, odin check, vet, tests, sanitized tests
-  measure    complexity, duplicate code, coupling and hotspots
+  measure    the four headings: complexity, structure, reduction, tests
   findings   static and architecture rules
   check      all of the above, for CI
   baseline   accept the current findings by writing the baseline file

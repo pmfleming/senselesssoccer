@@ -1,11 +1,12 @@
 package lens
 
 import "core:fmt"
+import "core:math"
 import "core:strings"
 import "core:time"
 
-TOOL_VERSION :: "0.1.0"
-REPORT_SCHEMA :: "oqlens.report/1"
+TOOL_VERSION :: "0.2.0"
+REPORT_SCHEMA :: "oqlens.report/2"
 
 Section :: enum {
 	Gates,
@@ -22,6 +23,7 @@ Report :: struct {
 	sections:     []string `json:"sections"`, // what this command looked at; the others are empty, not clean
 	project:      Project_Summary `json:"project"`,
 	toolchain:    string `json:"toolchain"`, // `odin version`, or empty when it did not run
+	settings:     []string `json:"settings"`, // what decides the meaning of the numbers
 	complete:     bool `json:"complete"`,
 	gaps:         []Gap `json:"gaps"`,
 	gates:        []Gate_Result `json:"gates"`,
@@ -41,12 +43,24 @@ Project_Summary :: struct {
 }
 
 Measurements :: struct {
+	aims:            []Aim_Metric `json:"aims"`,
+	volume:          Volume_Report `json:"volume"`,
+	usage:           Usage_Report `json:"usage"`,
+	escapes:         []Escape `json:"escapes"`,
+	coverage:        Coverage_Report `json:"coverage"`,
+	test_procedures: int `json:"test_procedures"`,
 	files:      []File_Measurement `json:"files"`,
 	procedures: []Procedure_Measurement `json:"procedures"`,
 	clones:     Clone_Report `json:"clones"`,
 	coupling:   Coupling_Report `json:"coupling"`,
 	churn:      Churn_Report `json:"churn"`,
 	hotspots:   []Hotspot `json:"hotspots"`,
+}
+
+Volume_Report :: struct {
+	project: Volume `json:"project"`,
+	debug:   Volume `json:"debug"`,
+	test:    Volume `json:"test"`,
 }
 
 File_Measurement :: struct {
@@ -68,6 +82,8 @@ Procedure_Measurement :: struct {
 	nesting:    int `json:"nesting"`,
 	cyclomatic: int `json:"cyclomatic"`,
 	cognitive:  int `json:"cognitive"`,
+	effort:     f64 `json:"effort"`,
+	tokens:     int `json:"tokens"`,
 }
 
 Decision :: struct {
@@ -88,6 +104,7 @@ analyse :: proc(p: ^Project, command: string, sections: Sections) -> (report: Re
 	for section in sections do append(&names, strings.to_lower(fmt.aprint(section)))
 	report.sections = names[:]
 	report.project = {root = p.root, packages = len(p.packages), files = len(p.files), procedures = len(p.procs)}
+	report.settings = describe_settings(p.config)
 	version := run_command(p.runner, {"odin", "version"})
 	if version.status == .Exited && version.exit_code == 0 do report.toolchain = first_line(version.stdout)
 	else do add_gap(p, "toolchain", "%s", version.reason if version.reason != "" else "odin version failed")
@@ -117,16 +134,38 @@ measure :: proc(p: ^Project, imports: []Import, uses: []File_Use, findings: ^[dy
 	for file, i in p.files do files[i] = {file.path, class_name(file.class), file.source_lines, !file.broken, file.semantics != nil}
 	procedures := make([]Procedure_Measurement, len(p.procs))
 	for procedure, i in p.procs {
+		if procedure.is_test do m.test_procedures += 1
 		pm := procedure.metrics
-		procedures[i] = {procedure.file.path, procedure.line, procedure.name, class_name(procedure.class), pm.lines, pm.statements, pm.parameters, pm.nesting, pm.cyclomatic, pm.cognitive}
+		procedures[i] = {procedure.file.path, procedure.line, procedure.name, class_name(procedure.class), pm.lines, pm.statements, pm.parameters, pm.nesting, pm.cyclomatic, pm.cognitive, math.round(pm.effort), pm.tokens}
 	}
 	m.files, m.procedures = files, procedures
 	m.clones = find_clones(p)
-	m.coupling = measure_coupling(p, imports, uses)
+	index := index_usage(p)
+	m.coupling = measure_coupling(p, imports, uses, index)
+	m.usage = report_usage(p, index)
+	m.escapes = find_escapes(p)
+	volume := measure_volume(p)
+	m.volume = {volume[.Project], volume[.Debug], volume[.Test]}
+	m.coverage = collect_coverage(p)
+	m.aims = summarise_aims(p, &m)
 	m.churn = measure_churn(p)
 	m.hotspots = rank_hotspots(p, m.churn)
-	limit_signals(p, m.clones, findings)
+	limit_signals(p, &m, findings)
 	return
+}
+
+@(private = "file")
+describe_settings :: proc(c: Config) -> []string {
+	settings := make([]string, 8)
+	settings[0] = fmt.aprintf("packages %q", c.packages)
+	settings[1] = fmt.aprintf("exclude %q", c.exclude)
+	settings[2] = fmt.aprintf("test_files %q", c.test_files)
+	settings[3] = fmt.aprintf("debug_files %q", c.debug_files)
+	settings[4] = fmt.aprintf("odin_args %q", c.odin_args)
+	settings[5] = fmt.aprintf("limits %v", c.limits)
+	settings[6] = fmt.aprintf("clones %v", c.clones)
+	settings[7] = fmt.aprintf("coverage %v", c.coverage)
+	return settings
 }
 
 // Failure wins over missing evidence, and missing evidence is never a pass.

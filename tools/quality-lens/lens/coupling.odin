@@ -9,7 +9,6 @@ import "core:strings"
 Import :: struct {
 	file:   ^Source_File,
 	index:  int, // in the file's tree, or NO_NODE
-	line:   int,
 	path:   string, // "core:os", or relative to the project root for local packages
 	target: ^Package, // nil when it is not one of the project's packages
 }
@@ -20,7 +19,7 @@ File_Use :: struct {
 	index:    int, // of the first use in from's tree
 	name:     string,
 	exported: bool, // a package-level declaration, not a field or enum member
-	count:    int,
+	data:     bool, // a type, a constant or a part of one, which runs no code
 }
 
 Package_Coupling :: struct {
@@ -31,6 +30,7 @@ Package_Coupling :: struct {
 	uses:         []string `json:"uses"`,
 	used_by:      []string `json:"used_by"`,
 	external:     []string `json:"external"`,
+	using _:      Reuse,
 }
 
 File_Coupling :: struct {
@@ -39,12 +39,15 @@ File_Coupling :: struct {
 	uses:     []string `json:"uses"`,
 	used_by:  []string `json:"used_by"`,
 	in_cycle: bool `json:"in_cycle"`,
+	using _: Reuse,
+	using _: File_Interface,
 }
 
 Coupling_Report :: struct {
 	packages: []Package_Coupling `json:"packages"`,
 	files:    []File_Coupling `json:"files"`,
 	cycles:   [][]string `json:"cycles"`,
+	types:    []Shared_Type `json:"types"`,
 }
 
 collect_imports :: proc(p: ^Project) -> []Import {
@@ -54,7 +57,7 @@ collect_imports :: proc(p: ^Project) -> []Import {
 			decl, is_import := node.node.derived.(^ast.Import_Decl)
 			if !is_import do continue
 			text := strings.trim(decl.relpath.text, "\"`")
-			item := Import{file = file, index = i, line = decl.pos.line, path = text}
+			item := Import{file = file, index = i, path = text}
 			full := ""
 			if !strings.contains(text, ":") {
 				full = clean_join(file.pkg.fullpath, text)
@@ -94,7 +97,7 @@ collect_file_uses :: proc(p: ^Project) -> []File_Use {
 		to:         string,
 		offset:     int,
 	}
-	seen := make(map[Key]int)
+	seen := make(map[Key]bool)
 	for file in p.files {
 		if file.semantics == nil do continue
 		for node, i in file.tree {
@@ -105,15 +108,17 @@ collect_file_uses :: proc(p: ^Project) -> []File_Use {
 			target := by_path[key.path]
 			if target == nil || target == file do continue
 			use_key := Key{file, key.path, key.offset}
-			if known, exists := seen[use_key]; exists {
-				uses[known].count += 1
-				continue
-			}
-			seen[use_key] = len(uses)
-			append(&uses, File_Use{from = file, to = target, index = i, name = entity.name, exported = is_exported(entity), count = 1})
+			if seen[use_key] do continue
+			seen[use_key] = true
+			append(&uses, File_Use{from = file, to = target, index = i, name = entity.name, exported = is_exported(entity), data = is_data(entity)})
 		}
 	}
 	return uses[:]
+}
+
+@(private = "file")
+is_data :: proc(entity: ^tf.Entity) -> bool {
+	return entity.kind == .Type || entity.kind == .Constant || entity.kind == .Field
 }
 
 @(private = "file")
@@ -121,7 +126,7 @@ is_exported :: proc(entity: ^tf.Entity) -> bool {
 	return entity.pkg != ""
 }
 
-measure_coupling :: proc(p: ^Project, imports: []Import, uses: []File_Use) -> (report: Coupling_Report) {
+measure_coupling :: proc(p: ^Project, imports: []Import, uses: []File_Use, index: ^Usage_Index) -> (report: Coupling_Report) {
 	packages := make([]Package_Coupling, len(p.packages))
 	for pkg, i in p.packages {
 		inward, outward, external: Name_Set
@@ -133,7 +138,7 @@ measure_coupling :: proc(p: ^Project, imports: []Import, uses: []File_Use) -> (r
 				name_set_add(&inward, item.file.pkg.path)
 			}
 		}
-		packages[i] = {pkg.path, pkg.name, pkg.program, len(pkg.files), name_set_sorted(&outward), name_set_sorted(&inward), name_set_sorted(&external)}
+		packages[i] = {pkg.path, pkg.name, pkg.program, len(pkg.files), name_set_sorted(&outward), name_set_sorted(&inward), name_set_sorted(&external), measure_reuse(len(outward.names), len(inward.names), pkg.program)}
 	}
 	report.packages = packages
 
@@ -146,10 +151,12 @@ measure_coupling :: proc(p: ^Project, imports: []Import, uses: []File_Use) -> (r
 			if use.from == file do name_set_add(&outward, use.to.path)
 			if use.to == file do name_set_add(&inward, use.from.path)
 		}
-		files[i] = {file.path, file.semantics != nil, name_set_sorted(&outward), name_set_sorted(&inward), false}
+		files[i] = {file = file.path, known = file.semantics != nil, uses = name_set_sorted(&outward), used_by = name_set_sorted(&inward)}
 		for cycle in cycles do if slice.contains(cycle, file.path) do files[i].in_cycle = true
 	}
+	measure_interfaces(p, index, uses, files)
 	report.files = files
+	report.types = shared_types(index)
 	return
 }
 

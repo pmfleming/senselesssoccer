@@ -5,18 +5,27 @@
 	project_root: "../../senselesssoccer",
 	output_dir: "../build/senselesssoccer",
 	exclude: ["research/**"],
+	packages: ["spikes/terminal"],
+
+	// The terminal version tests itself behind a flag instead of with @(test).
+	test_files: ["**/selftest.odin"],
+	// Reports for tuning the simulation, behind flags of their own.
+	debug_files: ["**/feel.odin", "**/shots.odin", "**/solo.odin"],
+	coverage: {
+		mode: "required",
+		runs: [{name: "selftest", package: "spikes/terminal", args: ["--selftest"]}],
+	},
 
 	gates: {
 		// The code is deliberately denser than odinfmt's style.
 		format: "off",
-		// The terminal version checks itself with a flag of its own, not @(test).
-		test: "optional",
+		test: "off",
 	},
 
 	architecture: [
 		{
 			id: "simulation-is-pure",
-			files: ["spikes/terminal/sim.odin", "spikes/terminal/teams.odin"],
+			files: ["spikes/terminal/sim.odin", "spikes/terminal/teams.odin", "spikes/terminal/fouls.odin"],
 			deny_imports: ["core:os", "core:sys/**", "core:time", "core:math/rand", "vendor:**"],
 			deny_files: [
 				"spikes/terminal/term.odin",

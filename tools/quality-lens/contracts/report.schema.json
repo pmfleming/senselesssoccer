@@ -12,6 +12,7 @@
 		"sections",
 		"project",
 		"toolchain",
+		"settings",
 		"complete",
 		"gaps",
 		"gates",
@@ -23,7 +24,7 @@
 	],
 	"properties": {
 		"schema": {
-			"const": "oqlens.report/1"
+			"const": "oqlens.report/2"
 		},
 		"tool_version": {
 			"type": "string"
@@ -86,6 +87,13 @@
 		"toolchain": {
 			"type": "string",
 			"description": "Output of odin version, or empty when it did not run."
+		},
+		"settings": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			},
+			"description": "What decides the meaning of the numbers; `compare` warns when they differ."
 		},
 		"complete": {
 			"type": "boolean",
@@ -346,6 +354,7 @@
 					"type": "string",
 					"enum": [
 						"project",
+						"debug",
 						"test"
 					]
 				},
@@ -369,6 +378,12 @@
 			"type": "object",
 			"additionalProperties": false,
 			"required": [
+				"aims",
+				"volume",
+				"usage",
+				"escapes",
+				"coverage",
+				"test_procedures",
 				"files",
 				"procedures",
 				"clones",
@@ -377,6 +392,394 @@
 				"hotspots"
 			],
 			"properties": {
+				"aims": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"aim",
+							"id",
+							"label",
+							"better",
+							"known",
+							"value",
+							"at"
+						],
+						"properties": {
+							"aim": {
+								"type": "string",
+								"enum": [
+									"complexity",
+									"structure",
+									"reduction",
+									"tests"
+								]
+							},
+							"id": {
+								"type": "string"
+							},
+							"label": {
+								"type": "string"
+							},
+							"better": {
+								"type": "string",
+								"enum": [
+									"lower",
+									"higher",
+									""
+								]
+							},
+							"known": {
+								"type": "boolean",
+								"description": "When false the evidence is missing and the value means nothing."
+							},
+							"value": {
+								"type": "number"
+							},
+							"at": {
+								"type": "string"
+							}
+						}
+					}
+				},
+				"volume": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"project",
+						"debug",
+						"test"
+					],
+					"properties": {
+						"project": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"code",
+								"comment",
+								"blank",
+								"tokens"
+							],
+							"properties": {
+								"code": {
+									"type": "integer"
+								},
+								"comment": {
+									"type": "integer"
+								},
+								"blank": {
+									"type": "integer"
+								},
+								"tokens": {
+									"type": "integer"
+								}
+							}
+						},
+						"debug": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"code",
+								"comment",
+								"blank",
+								"tokens"
+							],
+							"properties": {
+								"code": {
+									"type": "integer"
+								},
+								"comment": {
+									"type": "integer"
+								},
+								"blank": {
+									"type": "integer"
+								},
+								"tokens": {
+									"type": "integer"
+								}
+							}
+						},
+						"test": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"code",
+								"comment",
+								"blank",
+								"tokens"
+							],
+							"properties": {
+								"code": {
+									"type": "integer"
+								},
+								"comment": {
+									"type": "integer"
+								},
+								"blank": {
+									"type": "integer"
+								},
+								"tokens": {
+									"type": "integer"
+								}
+							}
+						}
+					}
+				},
+				"usage": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"known",
+						"declarations",
+						"undecided",
+						"inactive_lines",
+						"unused"
+					],
+					"properties": {
+						"known": {
+							"type": "boolean"
+						},
+						"declarations": {
+							"type": "integer"
+						},
+						"undecided": {
+							"type": "integer"
+						},
+						"inactive_lines": {
+							"type": "integer"
+						},
+						"unused": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": [
+									"file",
+									"line",
+									"name",
+									"kind",
+									"class",
+									"status",
+									"lines"
+								],
+								"properties": {
+									"file": {
+										"type": "string"
+									},
+									"line": {
+										"type": "integer"
+									},
+									"name": {
+										"type": "string"
+									},
+									"kind": {
+										"type": "string"
+									},
+									"class": {
+										"type": "string",
+										"enum": [
+											"project",
+											"debug",
+											"test"
+										]
+									},
+									"status": {
+										"type": "string",
+										"enum": [
+											"unused",
+											"unreachable",
+											"write_only",
+											"test_only",
+											"debug_only"
+										]
+									},
+									"lines": {
+										"type": "integer"
+									}
+								}
+							}
+						}
+					}
+				},
+				"escapes": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"kind",
+							"file",
+							"line",
+							"procedure",
+							"class"
+						],
+						"properties": {
+							"kind": {
+								"type": "string"
+							},
+							"file": {
+								"type": "string"
+							},
+							"line": {
+								"type": "integer"
+							},
+							"procedure": {
+								"type": "string"
+							},
+							"class": {
+								"type": "string",
+								"enum": [
+									"project",
+									"debug",
+									"test"
+								]
+							}
+						}
+					}
+				},
+				"coverage": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"status",
+						"reason",
+						"unit",
+						"units",
+						"covered",
+						"estimated",
+						"unknown_procedures",
+						"procedures",
+						"tests"
+					],
+					"properties": {
+						"status": {
+							"type": "string",
+							"enum": [
+								"complete",
+								"partial",
+								"not_run",
+								""
+							]
+						},
+						"reason": {
+							"type": "string"
+						},
+						"unit": {
+							"type": "string",
+							"enum": [
+								"statement",
+								"line",
+								""
+							]
+						},
+						"units": {
+							"type": "integer"
+						},
+						"covered": {
+							"type": "integer"
+						},
+						"estimated": {
+							"type": "integer"
+						},
+						"unknown_procedures": {
+							"type": "integer"
+						},
+						"procedures": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": [
+									"file",
+									"line",
+									"procedure",
+									"class",
+									"built",
+									"units",
+									"covered",
+									"missed"
+								],
+								"properties": {
+									"file": {
+										"type": "string"
+									},
+									"line": {
+										"type": "integer"
+									},
+									"procedure": {
+										"type": "string"
+									},
+									"class": {
+										"type": "string",
+										"enum": [
+											"project",
+											"debug",
+											"test"
+										]
+									},
+									"built": {
+										"type": "boolean"
+									},
+									"units": {
+										"type": "integer"
+									},
+									"covered": {
+										"type": "integer"
+									},
+									"missed": {
+										"type": "array",
+										"items": {
+											"type": "integer"
+										}
+									}
+								}
+							}
+						},
+						"tests": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": [
+									"name",
+									"whole",
+									"lines",
+									"covered",
+									"own",
+									"removable",
+									"seconds"
+								],
+								"properties": {
+									"name": {
+										"type": "string"
+									},
+									"whole": {
+										"type": "boolean"
+									},
+									"lines": {
+										"type": "integer"
+									},
+									"covered": {
+										"type": "integer"
+									},
+									"own": {
+										"type": "integer"
+									},
+									"removable": {
+										"type": "boolean"
+									},
+									"seconds": {
+										"type": "number"
+									}
+								}
+							}
+						}
+					}
+				},
+				"test_procedures": {
+					"type": "integer"
+				},
 				"files": {
 					"type": "array",
 					"items": {
@@ -397,6 +800,7 @@
 								"type": "string",
 								"enum": [
 									"project",
+									"debug",
 									"test"
 								]
 							},
@@ -428,7 +832,9 @@
 							"parameters",
 							"nesting",
 							"cyclomatic",
-							"cognitive"
+							"cognitive",
+							"effort",
+							"tokens"
 						],
 						"properties": {
 							"file": {
@@ -444,6 +850,7 @@
 								"type": "string",
 								"enum": [
 									"project",
+									"debug",
 									"test"
 								]
 							},
@@ -464,6 +871,14 @@
 							},
 							"cognitive": {
 								"type": "integer"
+							},
+							"effort": {
+								"type": "number",
+								"description": "Halstead."
+							},
+							"tokens": {
+								"type": "integer",
+								"description": "Halstead length."
 							}
 						}
 					}
@@ -538,7 +953,8 @@
 					"required": [
 						"packages",
 						"files",
-						"cycles"
+						"cycles",
+						"types"
 					],
 					"properties": {
 						"packages": {
@@ -553,7 +969,9 @@
 									"files",
 									"uses",
 									"used_by",
-									"external"
+									"external",
+									"locality",
+									"leverage"
 								],
 								"properties": {
 									"package": {
@@ -585,6 +1003,12 @@
 										"items": {
 											"type": "string"
 										}
+									},
+									"locality": {
+										"type": "number"
+									},
+									"leverage": {
+										"type": "number"
 									}
 								}
 							}
@@ -599,7 +1023,14 @@
 									"known",
 									"uses",
 									"used_by",
-									"in_cycle"
+									"in_cycle",
+									"locality",
+									"leverage",
+									"class",
+									"data_only",
+									"own_percent",
+									"surface",
+									"lines_behind"
 								],
 								"properties": {
 									"file": {
@@ -622,6 +1053,34 @@
 									},
 									"in_cycle": {
 										"type": "boolean"
+									},
+									"locality": {
+										"type": "number"
+									},
+									"leverage": {
+										"type": "number"
+									},
+									"class": {
+										"type": "string",
+										"enum": [
+											"project",
+											"debug",
+											"test"
+										]
+									},
+									"data_only": {
+										"type": "integer",
+										"description": "Files it uses only for types, fields and constants."
+									},
+									"own_percent": {
+										"type": "number"
+									},
+									"surface": {
+										"type": "integer",
+										"description": "Declarations other files name."
+									},
+									"lines_behind": {
+										"type": "integer"
 									}
 								}
 							}
@@ -632,6 +1091,45 @@
 								"type": "array",
 								"items": {
 									"type": "string"
+								}
+							}
+						},
+						"types": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": [
+									"name",
+									"file",
+									"line",
+									"members",
+									"files",
+									"procedures",
+									"median_used"
+								],
+								"properties": {
+									"name": {
+										"type": "string"
+									},
+									"file": {
+										"type": "string"
+									},
+									"line": {
+										"type": "integer"
+									},
+									"members": {
+										"type": "integer"
+									},
+									"files": {
+										"type": "integer"
+									},
+									"procedures": {
+										"type": "integer"
+									},
+									"median_used": {
+										"type": "integer"
+									}
 								}
 							}
 						}

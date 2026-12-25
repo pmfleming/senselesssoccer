@@ -1,6 +1,7 @@
 package lens
 
 import "core:fmt"
+import "core:math"
 import "core:slice"
 import "core:strings"
 
@@ -9,7 +10,7 @@ import "core:strings"
 print_report :: proc(report: ^Report, all: bool) {
 	fmt.printfln("oqlens %s: %s (%d packages, %d files, %d procedures)", report.command, report.project.root, report.project.packages, report.project.files, report.project.procedures)
 	if slice.contains(report.sections, "gates") do print_gates(report.gates)
-	if slice.contains(report.sections, "measurements") do print_measurements(report)
+	if slice.contains(report.sections, "measurements") do print_measurements(&report.measurements)
 	print_findings(report, all)
 	if len(report.gaps) > 0 {
 		fmt.println("\nMissing evidence")
@@ -51,49 +52,115 @@ print_gates :: proc(gates: []Gate_Result) {
 	}
 }
 
+// The four headings, each with its numbers and then where to look.
 @(private = "file")
-print_measurements :: proc(report: ^Report) {
-	m := &report.measurements
+print_measurements :: proc(m: ^Measurements) {
+	for aim in AIMS {
+		fmt.printfln("\n== %s", aim[1])
+		for metric in m.aims {
+			if metric.aim != aim[0] do continue
+			at := fmt.aprintf("  %s", metric.at) if metric.at != "" else ""
+			fmt.printfln("  %10s  %s%s", number(metric.value) if metric.known else "unknown", metric.label, at)
+		}
+		switch aim[0] {
+		case "complexity": print_complexity(m)
+		case "structure": print_structure(m)
+		case "reduction": print_reduction(m)
+		case "tests": print_tests(m)
+		}
+	}
+}
+
+@(private = "file")
+number :: proc(value: f64) -> string {
+	return fmt.aprintf("%.0f" if value == math.trunc(value) else "%.1f", value)
+}
+
+// Says when a list is cut short; returns whether it is.
+@(private = "file")
+cut :: proc(index, limit, total: int) -> bool {
+	if index == limit do fmt.printfln("    and %d more in the JSON report", total - limit)
+	return index == limit
+}
+
+@(private = "file")
+print_complexity :: proc(m: ^Measurements) {
 	project := make([dynamic]Procedure_Measurement)
 	for procedure in m.procedures do if procedure.class == "project" do append(&project, procedure)
-	slice.stable_sort_by(project[:], proc(a, b: Procedure_Measurement) -> bool {return a.cognitive > b.cognitive})
-	fmt.printfln("\nMost complex procedures (of %d)", len(project))
-	fmt.printfln("  %9s %10s %7s %10s %6s", "cognitive", "cyclomatic", "nesting", "statements", "params")
+	slice.stable_sort_by(project[:], proc(a, b: Procedure_Measurement) -> bool {return a.effort > b.effort})
+	fmt.printfln("  Most effort\n    %8s %9s %10s %7s %10s %6s", "effort", "cognitive", "cyclomatic", "nesting", "statements", "params")
 	for procedure, i in project {
-		if i == 10 || procedure.cognitive == 0 do break
-		fmt.printfln("  %9d %10d %7d %10d %6d  %s:%d %s", procedure.cognitive, procedure.cyclomatic, procedure.nesting, procedure.statements, procedure.parameters, procedure.file, procedure.line, procedure.procedure)
+		if cut(i, 10, len(project)) do break
+		fmt.printfln("    %8.0f %9d %10d %7d %10d %6d  %s:%d %s", procedure.effort, procedure.cognitive, procedure.cyclomatic, procedure.nesting, procedure.statements, procedure.parameters, procedure.file, procedure.line, procedure.procedure)
 	}
+	fmt.printfln("  Hotspots, cognitive x commits (%s%s%s)", m.churn.status, ", " if m.churn.reason != "" else "", m.churn.reason)
+	for hotspot, i in m.hotspots {
+		if cut(i, 5, len(m.hotspots)) do break
+		fmt.printfln("    %6d  %s:%d %s (%d x %d)", hotspot.score, hotspot.file, hotspot.line, hotspot.procedure, hotspot.cognitive, hotspot.commits)
+	}
+}
 
-	fmt.printfln("\nDuplicate code: %.1f%% (%d of %d source lines, %d groups)", m.clones.percent, m.clones.duplicated_lines, m.clones.source_lines, len(m.clones.groups))
+@(private = "file")
+print_structure :: proc(m: ^Measurements) {
+	files := make([dynamic]File_Coupling)
+	for file in m.coupling.files do if file.class != "test" do append(&files, file)
+	slice.stable_sort_by(files[:], proc(a, b: File_Coupling) -> bool {return a.locality < b.locality})
+	fmt.printfln("  Files, least local first\n    %8s %8s %5s %9s %7s %5s", "locality", "leverage", "uses", "data only", "used by", "own %")
+	for file, i in files {
+		if cut(i, 10, len(files)) do break
+		fmt.printfln("    %8.1f %8.0f %5d %9d %7d %5.0f  %s%s", file.locality, file.leverage, len(file.uses), file.data_only, len(file.used_by), file.own_percent, file.file, "" if file.known else " (no type information)")
+	}
+	if len(m.coupling.types) > 0 do fmt.println("  Widely shared types")
+	for type, i in m.coupling.types {
+		if cut(i, 5, len(m.coupling.types)) do break
+		fmt.printfln("    %s (%s:%d): %d members, named by %d procedures in %d files, which use %d each (median)", type.name, type.file, type.line, type.members, type.procedures, type.files, type.median_used)
+	}
+	for cycle, i in m.coupling.cycles {
+		if cut(i, 5, len(m.coupling.cycles)) do break
+		fmt.printfln("  Files that depend on each other: %s", strings.join(cycle, ", "))
+	}
+}
+
+@(private = "file")
+print_reduction :: proc(m: ^Measurements) {
+	if len(m.usage.unused) > 0 || m.usage.undecided > 0 do fmt.printfln("  Not used by the product (%d more could not be decided, %d lines are switched off by `when`)", m.usage.undecided, m.usage.inactive_lines)
+	for item, i in m.usage.unused {
+		if cut(i, 15, len(m.usage.unused)) do break
+		fmt.printfln("    %s:%d %s %s: %s", item.file, item.line, item.kind, item.name, unused_text(item.status))
+	}
 	for group, i in m.clones.groups {
-		if i == 5 {
-			fmt.printfln("  and %d more groups", len(m.clones.groups) - i)
-			break
-		}
+		if i == 0 do fmt.printfln("  Copies (%.1f%% of lines)", m.clones.percent)
+		if cut(i, 5, len(m.clones.groups)) do break
 		places := make([dynamic]string)
 		for instance in group.instances do append(&places, fmt.aprintf("%s:%d-%d", instance.file, instance.start_line, instance.end_line))
-		fmt.printfln("  %d tokens: %s", group.tokens, strings.join(places[:], ", "))
+		fmt.printfln("    %d tokens: %s", group.tokens, strings.join(places[:], ", "))
 	}
+	fmt.println("  Escape hatches in product code")
+	for kind in ESCAPE_KINDS {
+		count := count_escapes(m.escapes, kind[0], "project")
+		if count > 0 do fmt.printfln("    %5d  %s: %s", count, kind[0], kind[1])
+	}
+}
 
-	fmt.println("\nCoupling")
-	for pkg in m.coupling.packages {
-		if len(m.coupling.packages) > 20 do break
-		fmt.printfln("  package %s: uses %d project and %d external packages, used by %d", pkg.package_path, len(pkg.uses), len(pkg.external), len(pkg.used_by))
+@(private = "file")
+print_tests :: proc(m: ^Measurements) {
+	c := &m.coverage
+	fmt.printfln("  Coverage: %s%s%s", c.status, ", " if c.reason != "" else "", c.reason)
+	if c.status == "not_run" do return
+	if c.estimated > 0 do fmt.printfln("    %d of the units are estimated: no test program contains their procedures", c.estimated)
+	if c.unknown_procedures > 0 do fmt.printfln("    %d procedures are left out because nothing is known about them", c.unknown_procedures)
+	missed := make([dynamic]Procedure_Coverage)
+	for procedure in c.procedures do if procedure.class == "project" && procedure.covered < procedure.units do append(&missed, procedure)
+	slice.stable_sort_by(missed[:], proc(a, b: Procedure_Coverage) -> bool {return a.units - a.covered > b.units - b.covered})
+	if len(missed) > 0 do fmt.println("  Largest gaps")
+	for procedure, i in missed {
+		if cut(i, 10, len(missed)) do break
+		fmt.printfln("    %4d of %4d not run  %s:%d %s", procedure.units - procedure.covered, procedure.units, procedure.file, procedure.line, procedure.procedure)
 	}
-	if len(m.coupling.packages) > 20 do fmt.printfln("  %d packages, listed in the JSON report", len(m.coupling.packages))
-	for cycle, i in m.coupling.cycles {
-		if i == 5 {
-			fmt.printfln("  and %d more cycles", len(m.coupling.cycles) - i)
-			break
-		}
-		fmt.printfln("  files that depend on each other: %s", strings.join(cycle, ", "))
-	}
-
-	fmt.printfln("\nHotspots (complexity x commits): %s%s%s", m.churn.status, ", " if m.churn.reason != "" else "", m.churn.reason)
-	for hotspot, i in m.hotspots {
-		if i == 10 do break
-		fmt.printfln("  %6d  %s:%d %s (%d x %d)", hotspot.score, hotspot.file, hotspot.line, hotspot.procedure, hotspot.cognitive, hotspot.commits)
-	}
+	for test in c.tests do if test.removable do fmt.printfln("  Adds no coverage of its own, though its checks may matter: %s (%d lines)", test.name, test.lines)
+	whole := 0
+	for test in c.tests do if test.whole do whole += 1
+	if whole > 0 do fmt.printfln("  %d runs test everything at once, so what each of their checks adds is not known", whole)
 }
 
 @(private = "file")

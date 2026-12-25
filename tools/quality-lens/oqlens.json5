@@ -4,6 +4,7 @@
 	output_dir: "build/self",
 	// The fixtures are wrong on purpose.
 	exclude: ["tests/fixtures", "tests/fixtures/**"],
+	coverage: {mode: "required"},
 	gates: {
 		format: "off",
 		test: "required",

@@ -73,7 +73,7 @@ coupling_between_files_and_packages :: proc(t: ^testing.T) {
 	project := load_fixture(t, &runner, "architecture", fixture_config())
 	defer lens.runner_destroy(&runner)
 	lens.load_semantics(project)
-	report := lens.measure_coupling(project, lens.collect_imports(project), lens.collect_file_uses(project))
+	report := lens.measure_coupling(project, lens.collect_imports(project), lens.collect_file_uses(project), lens.index_usage(project))
 
 	testing.expect_value(t, len(report.packages), 3)
 	game := report.packages[0]
