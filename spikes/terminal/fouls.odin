@@ -50,24 +50,30 @@ whistle :: proc(g: ^Game) {
 	at.x = clamp(at.x, X0 + 4, X1 - 4)
 	at.y = clamp(at.y, Y0 + 4, Y1 - 4)
 	penalty := in_own_box(g, p.team, at)
-
-	// Last man: nobody else of his side between the foul and their goal.
-	last := !penalty
-	line := own_line(g, p.team)
-	for i in p.team * 11 + 1 ..< p.team * 11 + 11 {
-		if i != by && g.players[i].state != .Off && abs(g.players[i].pos.y - line) < abs(at.y - line) do last = false
-	}
-	card := Card.None
-	if last do card = .Yellow if rnd(g, 8) == 0 else .Red // [S]
-	else if rnd(g, 16) < STRICTNESS[g.referee] do card = .Red if rnd(g, 8) == 0 else .Yellow // [S]
-	if card == .Yellow && p.booked do card = .Red
-	if card == .Yellow do p.booked = true
+	card := pick_card(g, p, !penalty && last_man(g, p.team, by, at))
 
 	g.fouls[p.team] += 1
+	line := own_line(g, p.team)
 	if penalty do at = {CX, line + (PENALTY_SPOT if line == Y0 else -PENALTY_SPOT)}
 	begin_restart(g, .Penalty if penalty else .Free_Kick, 1 - p.team, at)
 	g.card, g.card_for = card, by
-	if card == .Red do p.sent_off = true // he leaves when play restarts
+	p.booked |= card == .Yellow
+	p.sent_off |= card == .Red // he leaves when play restarts
+}
+
+// Nobody else of his side between the foul and their goal?
+last_man :: proc(g: ^Game, team, by: int, at: [2]f32) -> bool {
+	line := own_line(g, team)
+	for p, i in g.players[team * 11 + 1:][:10] {
+		if team * 11 + 1 + i != by && p.state != .Off && abs(p.pos.y - line) < abs(at.y - line) do return false
+	}
+	return true
+}
+
+pick_card :: proc(g: ^Game, p: ^Player, last: bool) -> Card { // [S]
+	if !last && rnd(g, 16) >= STRICTNESS[g.referee] do return .None
+	rare := rnd(g, 8) == 0
+	return .Red if rare != last || p.booked else .Yellow
 }
 
 send_off :: proc(g: ^Game) {
