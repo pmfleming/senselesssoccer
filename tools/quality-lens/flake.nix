@@ -15,6 +15,7 @@
           odin
           ols
           git
+          kcov
         ];
       };
     };
