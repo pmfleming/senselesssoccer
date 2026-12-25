@@ -5,6 +5,8 @@ import "core:math"
 import "core:math/linalg"
 import "core:testing"
 
+HZ :: 50 // the original's steps per second
+
 // Run with: odin test spikes/terminal -o:speed
 
 near :: proc(t: ^testing.T, what: string, got, want, tol: f64, loc := #caller_location) {

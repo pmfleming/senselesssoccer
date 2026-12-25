@@ -8,7 +8,6 @@ import "core:math"
 // published SWOS 96/97 Amiga constants collected in research/; the code is an
 // original implementation. Each team thinks on alternate frames (25 Hz) [S].
 
-HZ :: 50
 TURN :: 516.0 // speed units per pixel per frame [S]
 
 // Pitch geometry [S]

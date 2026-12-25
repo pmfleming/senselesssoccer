@@ -22,8 +22,7 @@ Player_Data :: struct {
 Spot :: [2]f32
 
 Team_Data :: struct {
-	name, short: string,
-	formation:   string,
+	name:        string,
 	players:     [11]Player_Data, // GK RB RCB LCB LB RDM LDM RW AM LW ST
 	shape_ip:    [10]Spot,        // in possession
 	shape_oop:   [10]Spot,        // out of possession
@@ -32,11 +31,10 @@ Team_Data :: struct {
 }
 
 LIVERPOOL :: 0
-MAN_UTD :: 1
 
 TEAMS := [2]Team_Data {
 	{
-		name = "LIVERPOOL", short = "LIV", formation = "4-2-3-1",
+		name = "LIVERPOOL",
 		players = {
 			{"Alisson", 1, {3, 4, 4, 0, 0, 3}},
 			{"Araujo", 33, {5, 3, 3, 2, 1, 6}},
@@ -67,7 +65,7 @@ TEAMS := [2]Team_Data {
 		shirt = .Red, shorts = .Red, socks = .Red,
 	},
 	{
-		name = "MAN UTD", short = "MUN", formation = "4-2-3-1",
+		name = "MAN UTD",
 		players = {
 			{"Lammens", 1, {3, 3, 3, 0, 0, 3}},
 			{"Dalot", 2, {5, 4, 4, 3, 2, 5}},
