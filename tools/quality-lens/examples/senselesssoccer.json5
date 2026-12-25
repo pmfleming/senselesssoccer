@@ -7,19 +7,18 @@
 	exclude: ["research/**"],
 	packages: ["spikes/terminal"],
 
-	// The terminal version tests itself behind a flag instead of with @(test).
-	test_files: ["**/selftest.odin"],
+	// Up to 517e5f9 the game tested itself behind a flag, since then with @(test).
+	test_files: ["**/selftest.odin", "**/*_test.odin"],
 	// Reports for tuning the simulation, behind flags of their own.
 	debug_files: ["**/feel.odin", "**/shots.odin", "**/solo.odin"],
 	coverage: {
 		mode: "required",
-		runs: [{name: "selftest", package: "spikes/terminal", args: ["--selftest"]}],
+		runs: [{name: "selftest", package: "spikes/terminal", args: ["--selftest"], file: "spikes/terminal/selftest.odin"}],
 	},
 
 	gates: {
 		// The code is deliberately denser than odinfmt's style.
 		format: "off",
-		test: "off",
 	},
 
 	architecture: [

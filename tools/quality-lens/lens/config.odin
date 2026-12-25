@@ -58,6 +58,7 @@ Coverage_Run :: struct {
 	name:         string `json:"name"`,
 	package_path: string `json:"package"`,
 	args:         []string `json:"args"`,
+	file:         string `json:"file"`, // left out in revisions that do not have this file
 }
 
 // A measurement above its limit is a signal: a reason to look, not a defect.

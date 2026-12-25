@@ -175,6 +175,10 @@
 								"items": {
 									"type": "string"
 								}
+							},
+							"file": {
+								"type": "string",
+								"description": "Leave the run out where this file does not exist, such as in revisions without the self-test."
 							}
 						}
 					},

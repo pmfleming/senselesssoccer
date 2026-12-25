@@ -101,7 +101,7 @@ collect_coverage :: proc(p: ^Project) -> (report: Coverage_Report) {
 		if prepare_runs(&session); session.failure == "" do break
 	}
 	if len(session.runs) == 0 {
-		report.reason = session.failure if session.failure != "" else "no package has @(test) procedures and coverage.runs is empty"
+		report.reason = session.failure if session.failure != "" else "no package has @(test) procedures and none of coverage.runs applies"
 		return
 	}
 	execute_runs(&session)
@@ -135,6 +135,7 @@ prepare_runs :: proc(s: ^Session) {
 		}
 	}
 	for run in s.p.config.coverage.runs {
+		if run.file != "" && !os.exists(fmt.tprintf("%s/%s", s.p.root, run.file)) do continue
 		found := false
 		for pkg in s.p.packages {
 			if pkg.path != run.package_path do continue
