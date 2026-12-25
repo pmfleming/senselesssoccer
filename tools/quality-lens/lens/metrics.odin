@@ -10,13 +10,20 @@ Procedure_Metrics :: struct {
 	nesting:    int,
 	cyclomatic: int,
 	cognitive:  int,
+	effort:     f64, // Halstead
+	tokens:     int, // Halstead length: grows with the code, not with its layout
 }
 
 // Measures each procedure's own code. A named or anonymous procedure inside
 // its body is measured on its own and adds nothing here.
 measure_procedures :: proc(p: ^Project) {
 	for file in p.files {
-		for procedure, index in file.procs do procedure.metrics = measure_procedure(file.tree, procedure, index)
+		for procedure, index in file.procs {
+			procedure.metrics = measure_procedure(file.tree, procedure, index)
+			halstead := measure_halstead(file, procedure, index)
+			procedure.metrics.effort = halstead_effort(&halstead)
+			procedure.metrics.tokens = halstead.total_operators + halstead.total_operands
+		}
 	}
 }
 

@@ -57,7 +57,7 @@ find_clones :: proc(p: ^Project) -> (report: Clone_Report) {
 		}
 	}
 	for _, lines in duplicated do report.duplicated_lines += len(lines)
-	for file in p.files do if file.class == .Project do report.source_lines += file.source_lines
+	for file in p.files do if file.class != .Test do report.source_lines += file.source_lines
 	if report.source_lines > 0 {
 		report.percent = 100 * f64(report.duplicated_lines) / f64(report.source_lines)
 	}
@@ -74,7 +74,7 @@ clone_tokens :: proc(p: ^Project) -> []Clone_Token {
 		first := next_procedure
 		next_procedure += len(file.procs)
 		if file.broken || len(file.procs) == 0 do continue
-		scanned := scan_tokens(file)
+		scanned := file.tokens
 		at := 0
 		for procedure, i in file.procs {
 			// Inner procedures are part of the text of the outer one.
@@ -102,19 +102,6 @@ clone_tokens :: proc(p: ^Project) -> []Clone_Token {
 			append(&tokens, Clone_Token{separator, 0, -1})
 			separator -= 1
 		}
-	}
-	return tokens[:]
-}
-
-@(private = "file")
-scan_tokens :: proc(file: ^Source_File) -> []tokenizer.Token {
-	tokens := make([dynamic]tokenizer.Token)
-	t: tokenizer.Tokenizer
-	tokenizer.init(&t, file.src, file.fullpath, nil)
-	for {
-		token := tokenizer.scan(&t)
-		if token.kind == .EOF do break
-		if token.kind != .Comment && token.kind != .Semicolon do append(&tokens, token)
 	}
 	return tokens[:]
 }

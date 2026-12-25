@@ -1,6 +1,7 @@
 package tests
 
 import "../lens"
+import "core:math"
 import "core:mem/virtual"
 import "core:strings"
 import "core:testing"
@@ -58,6 +59,21 @@ procedure_metrics :: proc(t: ^testing.T) {
 			testing.expectf(t, got == c, "got %v, want %v", got, c)
 		}
 		testing.expectf(t, found, "%s was not measured", c.name)
+	}
+
+	for procedure in project.procs {
+		tokens, effort := 0, 0.0
+		switch procedure.name {
+		// proc () -> {} return | straight int 1: 8 log2(8) x 5/2 x 3/3
+		case "straight": tokens, effort = 8, 60
+		// proc () {} () | outer inner 1, without the procedure inside: 7 log2(6) x 3/2 x 3/3
+		case "outer": tokens, effort = 7, 7 * math.log2(f64(6)) * 1.5
+		// proc () : ^ {} -> () if == else | arrow v Vtable v run 1 v nil 2: 19 log2(16) x 9/2 x 9/7
+		case "arrow": tokens, effort = 19, 76 * 4.5 * 9 / 7
+		case: continue
+		}
+		testing.expect_value(t, procedure.metrics.tokens, tokens)
+		testing.expectf(t, abs(procedure.metrics.effort - effort) < 1e-6, "%s: %v, want %v", procedure.name, procedure.metrics.effort, effort)
 	}
 }
 

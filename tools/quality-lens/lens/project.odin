@@ -8,8 +8,10 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 
+// From strictest to most lenient: what the program ships, tools for its developers, tests.
 Code_Class :: enum {
 	Project,
+	Debug,
 	Test,
 }
 
@@ -20,6 +22,8 @@ Source_File :: struct {
 	pkg:          ^Package,
 	ast:          ^ast.File,
 	tree:         []Tree_Node,
+	tokens:       []tokenizer.Token, // without comments and semicolons
+	lines:        []Line_Kind,
 	procs:        [dynamic]^Procedure,
 	class:        Code_Class,
 	source_lines: int, // lines that are not blank
@@ -161,7 +165,7 @@ load_package :: proc(p: ^Project, dir: string) -> (problem: string) {
 		}
 		file := new(Source_File)
 		file.path, file.fullpath, file.src, file.pkg = path, full, string(src), pkg
-		file.class = .Test if glob_match_any(p.config.test_files, path) else .Project
+		file.class = .Test if glob_match_any(p.config.test_files, path) else .Debug if glob_match_any(p.config.debug_files, path) else .Project
 		parse_source(p, file)
 		append(&pkg.files, file)
 		append(&p.files, file)
@@ -176,11 +180,8 @@ load_package :: proc(p: ^Project, dir: string) -> (problem: string) {
 	return ""
 }
 
-@(private = "file")
 parse_source :: proc(p: ^Project, file: ^Source_File) {
-	for line in strings.split_lines(file.src) {
-		if strings.trim_space(line) != "" do file.source_lines += 1
-	}
+	scan_source(file)
 	errors := make([dynamic]string)
 	{
 		context.user_ptr = &errors

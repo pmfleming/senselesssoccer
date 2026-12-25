@@ -120,7 +120,8 @@ report :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding, file: ^Source_F
 }
 
 class_name :: proc(class: Code_Class) -> string {
-	return "test" if class == .Test else "project"
+	names := [Code_Class]string{.Project = "project", .Debug = "debug", .Test = "test"}
+	return names[class]
 }
 
 // Orders findings and gives each an identity that survives edits elsewhere in
