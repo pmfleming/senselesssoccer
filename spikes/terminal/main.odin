@@ -17,10 +17,10 @@ HELP :: `senseless terminal spike: Liverpool v Manchester United
   P pause   V wide view   R renderer   C computer plays your side   F stats   Q quit
 
 Options: --demo  --wide  --speed 50|60|70|80 --mode octant|half|kitty  --minutes 3|5|7|10  --seed N
-         --bench FILE  --selftest`
+         --bench FILE  --no-shm`
 
 Options :: struct {
-	demo, selftest, no_shm, wide, mode_set: bool,
+	demo, no_shm, wide, mode_set: bool,
 	mode:    Mode,
 	minutes: int,
 	speed:   int, // simulation steps per second
@@ -36,11 +36,7 @@ main :: proc() {
 		switch args[i] {
 		case "--demo": o.demo = true
 		case "--wide": o.wide = true
-		case "--selftest": o.selftest = true
 		case "--no-shm": o.no_shm = true
-		case "--shots": shot_report(60); return
-		case "--feel": feel_report(40); return
-		case "--solo": solo_report(100); return
 		case "--mode": o.mode = .Half if next == "half" else .Kitty if next == "kitty" else .Octant; o.mode_set = true; i += 1
 		case "--speed": o.speed = clamp(strconv.parse_int(next) or_else 60, 25, 120); i += 1
 		case "--minutes": o.minutes = strconv.parse_int(next) or_else 3; i += 1
@@ -49,7 +45,6 @@ main :: proc() {
 		case: fmt.println(HELP); return
 		}
 	}
-	if o.selftest do os.exit(0 if selftest() else 1)
 	play(o)
 }
 
