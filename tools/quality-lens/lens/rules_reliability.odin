@@ -14,18 +14,24 @@ rule_discarded_error :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -
 			if node.parent != NO_NODE {
 				if _, deferred := file.tree[node.parent].node.derived.(^ast.Defer_Stmt); deferred do continue
 			}
-			call := call_of(statement.expr)
-			if call == nil do continue
-			entity := callee_entity(file, call)
-			if entity == nil || is_conventionally_dropped(entity) do continue
-			signature, ok := parse_signature(entity_type(file, entity))
-			if !ok || len(signature.results) == 0 do continue
-			last := signature.results[len(signature.results) - 1]
-			if !is_error_type(last, entity.pkg) do continue
+			entity, last := returned_error(file, statement.expr)
+			if last == "" || is_conventionally_dropped(entity) do continue
 			report(p, rule, out, file, i, "%s returns %s, which is dropped", entity.name, last)
 		}
 	}
 	return
+}
+
+// The procedure an expression calls and the type of its error result, if it has one.
+returned_error :: proc(file: ^Source_File, expr: ^ast.Expr) -> (entity: ^tf.Entity, type: string) {
+	call := call_of(expr)
+	if call == nil do return
+	entity = callee_entity(file, call)
+	if entity == nil do return
+	signature, ok := parse_signature(entity_type(file, entity))
+	if !ok || len(signature.results) == 0 do return
+	last := signature.results[len(signature.results) - 1]
+	return entity, last if is_error_type(last, entity.pkg) else ""
 }
 
 // Writers are mostly memory, which cannot fail, and there is rarely anything
