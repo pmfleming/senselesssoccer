@@ -14,6 +14,10 @@ import "core:sys/posix"
 
 Mode :: enum { Octant, Half, Kitty }
 
+// Pixels in one character cell.
+CELL_PX := [Mode][2]int{.Octant = {2, 4}, .Half = {1, 2}, .Kitty = {}}
+HALVES := [4]rune{' ', '▀', '▄', '█'}
+
 Cell :: struct {
 	bits:   u8,
 	fg, bg: Colour,
@@ -32,27 +36,36 @@ Encoder :: struct {
 // Best two colours for up to eight pixels.
 pack_cell :: proc(px: []Colour) -> Cell {
 	seen: [8]Colour
-	count: [8]int
+	count, which: [8]int
 	n := 0
-	outer: for c in px {
-		for i in 0 ..< n do if seen[i] == c { count[i] += 1; continue outer }
-		seen[n], count[n] = c, 1
-		n += 1
+	for c, i in px {
+		k := 0
+		for k < n && seen[k] != c do k += 1
+		if k == n { seen[n] = c; n += 1 }
+		count[k] += 1
+		which[i] = k
 	}
 	if n == 1 do return {0, seen[0], seen[0]}
-	a, b := 0, 1
-	if n > 2 {
-		best := max(int)
-		for i in 0 ..< n do for j in i + 1 ..< n {
-			e := 0
-			for k in 0 ..< n do e += count[k] * min(cdist(seen[k], seen[i]), cdist(seen[k], seen[j]))
-			if e < best { best, a, b = e, i, j }
-		}
-	}
-	if seen[a] > seen[b] do a, b = b, a // stable order, fewer changed cells
+	a, b := closest_pair(seen[:n], count[:n])
+	if a > b do a, b = b, a // stable order, fewer changed cells
+	upper: [8]u8
+	for c, k in seen[:n] do upper[k] = u8(c == b || c != a && cdist(c, b) < cdist(c, a))
 	bits: u8
-	for c, i in px do if cdist(c, seen[b]) < cdist(c, seen[a]) do bits |= 1 << uint(i)
-	return {bits, seen[b], seen[a]}
+	for _, i in px do bits |= upper[which[i]] << uint(i)
+	return {bits, b, a}
+}
+
+// The two colours that the others can be turned into with the least harm.
+closest_pair :: proc(seen: []Colour, count: []int) -> (a, b: Colour) {
+	a, b = seen[0], seen[1]
+	if len(seen) == 2 do return
+	best := max(int)
+	for p, i in seen do for q in seen[i + 1:] {
+		harm := 0
+		for c, k in seen do harm += count[k] * min(cdist(c, p), cdist(c, q))
+		if harm < best do best, a, b = harm, p, q
+	}
+	return
 }
 
 cdist :: proc(a, b: Colour) -> int {
@@ -79,33 +92,38 @@ put_colour :: proc(b: ^strings.Builder, lead: string, c: Colour) {
 
 // Only what changed since the last frame is sent.
 encode_cells :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, p: Picture) {
-	cols, rows := p.cols, p.rows
-	if len(e.prev) != cols * rows {
+	if len(e.prev) != p.cols * p.rows {
 		delete(e.prev)
-		e.prev = make([]Cell, cols * rows)
+		e.prev = make([]Cell, p.cols * p.rows)
 		e.full = true
 	}
-	cw, ch := 2, 4
-	if e.mode == .Half do cw, ch = 1, 2
-	fg, bg := Colour(255), Colour(255)
-	for r in 0 ..< rows {
-		at := -1 // column the terminal cursor is at
-		for c in 0 ..< cols {
-			px: [8]Colour
-			for y in 0 ..< ch do for x in 0 ..< cw do px[y * cw + x] = f.px[(r * ch + y) * f.w + c * cw + x]
-			cell := pack_cell(px[:cw * ch])
-			if !e.full && cell == e.prev[r * cols + c] do continue
-			e.prev[r * cols + c] = cell
-			if at != c do goto(b, p.top + r, p.left + c)
-			at = c + 1
-			if cell.bg != bg { put_colour(b, "\e[48;2;", cell.bg); bg = cell.bg }
-			if cell.bits == 0 { strings.write_byte(b, ' '); continue }
-			if cell.fg != fg { put_colour(b, "\e[38;2;", cell.fg); fg = cell.fg }
-			if e.mode == .Half do strings.write_rune(b, ' ' if cell.bits == 0 else '▀' if cell.bits == 1 else '▄' if cell.bits == 2 else '█')
-			else do strings.write_rune(b, OCTANTS[cell.bits])
-		}
+	size := CELL_PX[e.mode]
+	pen := Pen{at = -1, fg = Colour(255), bg = Colour(255)}
+	for &old, i in e.prev {
+		c, r := i % p.cols, i / p.cols
+		px: [8]Colour
+		for y in 0 ..< size.y do copy(px[y * size.x:][:size.x], f.px[(r * size.y + y) * f.w + c * size.x:])
+		cell := pack_cell(px[:size.x * size.y])
+		if !e.full && cell == old do continue
+		old = cell
+		if pen.at != {c, r} do goto(b, p.top + r, p.left + c)
+		pen.at = {c + 1, r}
+		put_cell(b, &pen, cell, HALVES[cell.bits] if e.mode == .Half else OCTANTS[cell.bits])
 	}
 	e.full = false
+}
+
+// What the terminal will write with next, and where.
+Pen :: struct {
+	at:     [2]int,
+	fg, bg: Colour,
+}
+
+put_cell :: proc(b: ^strings.Builder, pen: ^Pen, cell: Cell, glyph: rune) {
+	if cell.bg != pen.bg { put_colour(b, "\e[48;2;", cell.bg); pen.bg = cell.bg }
+	if cell.bits == 0 { strings.write_byte(b, ' '); return }
+	if cell.fg != pen.fg { put_colour(b, "\e[38;2;", cell.fg); pen.fg = cell.fg }
+	strings.write_rune(b, glyph)
 }
 
 // Pictures wait in shared memory until the terminal takes them. Two may wait;
@@ -178,16 +196,15 @@ Picture :: struct {
 
 place_picture :: proc(t: ^Term, mode: Mode, wide: bool) -> (p: Picture) {
 	rows := t.rows - 2 // score line above, status line below
-	cw, ch := 2, 4
-	if mode == .Half do cw, ch = 1, 2
 	p.cols, p.rows, p.screen = t.cols, rows, {t.cols, t.rows}
 	switch mode {
 	case .Octant, .Half:
+		size := CELL_PX[mode]
 		if !wide {
-			p.cols = min(p.cols, AMIGA_W / cw)
-			p.rows = min(p.rows, AMIGA_H / ch)
+			p.cols = min(p.cols, AMIGA_W / size.x)
+			p.rows = min(p.rows, AMIGA_H / size.y)
 		}
-		p.w, p.h = p.cols * cw, p.rows * ch
+		p.w, p.h = p.cols * size.x, p.rows * size.y
 	case .Kitty: // the largest whole-number scale that still shows enough pitch
 		gw, gh := t.cw if t.cw > 0 else 8, t.ch if t.ch > 0 else 16
 		aw, ah := t.cols * gw, rows * gh
