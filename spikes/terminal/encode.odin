@@ -139,30 +139,33 @@ picture_due :: proc(e: ^Encoder) -> bool {
 
 encode_kitty :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, p: Picture) {
 	goto(b, p.top, p.left)
-	if e.shm {
-		e.seq += 1
-		name := shm_name(e.seq)
-		k := min(p.scale, SHARPEN)
-		w, h := f.w * k, f.h * k
-		if mem, ok := shm_make(name, w * h * 4); ok {
-			enlarge(mem, f, k)
-			posix.munmap(raw_data(mem), len(mem))
-			fmt.sbprintf(b, "\e_Ga=T,q=2,f=32,t=s,i=1,p=1,C=1,s=%d,v=%d,c=%d,r=%d,S=%d;%s\e\\", w, h, p.cols, p.rows, len(mem), base64.encode(transmute([]u8)string(name), allocator = context.temp_allocator))
-			return
-		}
-	}
-	// Through the wire: send it small and let the terminal stretch it.
+	if !e.shm || !picture_in_memory(e, b, f, p) do picture_in_text(e, b, f, p)
+}
+
+picture_in_memory :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, p: Picture) -> bool {
+	e.seq += 1
+	name := shm_name(e.seq)
+	k := min(p.scale, SHARPEN)
+	w, h := f.w * k, f.h * k
+	mem := shm_make(name, w * h * 4) or_return
+	enlarge(mem, f, k)
+	posix.munmap(raw_data(mem), len(mem))
+	fmt.sbprintf(b, "\e_Ga=T,q=2,f=32,t=s,i=1,p=1,C=1,s=%d,v=%d,c=%d,r=%d,S=%d;%s\e\\", w, h, p.cols, p.rows, len(mem), base64.encode(transmute([]u8)string(name), allocator = context.temp_allocator))
+	return true
+}
+
+// Through the wire: send it small and let the terminal stretch it.
+picture_in_text :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, p: Picture) {
 	n := f.w * f.h * 3
 	if len(e.rgb) != n { delete(e.rgb); e.rgb = make([]u8, n) }
-	for c, i in f.px { q := PALETTE[c]; e.rgb[i * 3], e.rgb[i * 3 + 1], e.rgb[i * 3 + 2] = q[0], q[1], q[2] }
-	enc := base64.encode(e.rgb, allocator = context.temp_allocator)
-	for i := 0; i < len(enc); i += 4096 {
-		last := i + 4096 >= len(enc)
-		if i == 0 do fmt.sbprintf(b, "\e_Ga=T,q=2,f=24,i=1,p=1,C=1,s=%d,v=%d,c=%d,r=%d,m=%d;", f.w, f.h, p.cols, p.rows, 0 if last else 1)
-		else do fmt.sbprintf(b, "\e_Gm=%d;", 0 if last else 1)
-		strings.write_string(b, enc[i:min(i + 4096, len(enc))])
-		strings.write_string(b, "\e\\")
+	for c, i in f.px do copy(e.rgb[i * 3:], PALETTE[c][:])
+	rest := base64.encode(e.rgb, allocator = context.temp_allocator)
+	fmt.sbprintf(b, "\e_Ga=T,q=2,f=24,i=1,p=1,C=1,s=%d,v=%d,c=%d,r=%d,", f.w, f.h, p.cols, p.rows)
+	for len(rest) > 4096 {
+		fmt.sbprintf(b, "m=1;%s\e\\\e_G", rest[:4096])
+		rest = rest[4096:]
 	}
+	fmt.sbprintf(b, "m=0;%s\e\\", rest)
 }
 
 // The terminal stretches the picture to its cells and softens it a little, as
