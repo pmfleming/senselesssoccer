@@ -54,40 +54,43 @@ RESTART_NAMES := [Restart]string{
 	.Free_Kick = "Free kick", .Penalty = "PENALTY",
 }
 
+EVENT_NAMES := [Event]string{
+	.None = "", .Pass = "pass to ", .Free_Pass = "pass into space", .Kick = "kick", .Shot = "shot by ",
+	.Slide = "slide tackle", .Tackle_Won = "tackle won", .Header = "header",
+}
+
 hud :: proc(b: ^strings.Builder, t: ^Term, g: ^Game, human: int, paused: bool, stats: string) {
-	a, z := &g.teams[0], &g.teams[1]
-	fmt.sbprintf(b, "\e[1;1H\e[0;1;48;2;0;0;0m\e[2K\e[38;2;255;110;110m  %s \e[97m%d - %d \e[38;2;235;235;235m%s\e[22;38;2;170;200;170m   %02d:%02d", TEAMS[0].name, a.score, z.score, TEAMS[1].name, g.seconds / 60, g.seconds % 60)
-	msg := ""
+	fmt.sbprintf(b, "\e[1;1H\e[0;1;48;2;0;0;0m\e[2K\e[38;2;255;110;110m  %s \e[97m%d - %d \e[38;2;235;235;235m%s\e[22;38;2;170;200;170m   %02d:%02d", TEAMS[0].name, g.teams[0].score, g.teams[1].score, TEAMS[1].name, g.seconds / 60, g.seconds % 60)
+	if msg := "PAUSED" if paused else headline(g); msg != "" do fmt.sbprintf(b, "   \e[1;38;2;255;236;90m%s", msg)
+	help := "WASD run   Space pass / hold to kick / tackle   P pause   R renderer   Q quit"
+	fmt.sbprintf(b, "\e[%d;1H\e[0;48;2;0;0;0m\e[2K\e[1;38;2;255;236;90m  %s\e[22;38;2;150;180;150m   %s\e[0m", t.rows, whats_on(g, human), stats if stats != "" else help)
+}
+
+// Beside the score.
+headline :: proc(g: ^Game) -> string {
 	switch g.phase {
-	case .Goal: msg = fmt.tprintf("GOAL!  %s%s", data(&g.players[g.scorer]).name, " (o.g.)" if g.players[g.scorer].team != g.scored_by else "")
-	case .Half_Time: msg = "HALF TIME"
-	case .Full_Time: msg = "FULL TIME   N: new match   Q: quit"
-	case .Restart:
-		msg = RESTART_NAMES[g.restart]
-		if g.card != .None do msg = fmt.tprintf("%s   %s card: %s", msg, "Yellow" if g.card == .Yellow else "RED", data(&g.players[g.card_for]).name)
 	case .Play:
+	case .Goal:
+		p := &g.players[g.scorer]
+		return fmt.tprintf("GOAL!  %s%s", data(p).name, " (o.g.)" if p.team != g.scored_by else "")
+	case .Half_Time: return "HALF TIME"
+	case .Full_Time: return "FULL TIME   N: new match   Q: quit"
+	case .Restart:
+		if g.card == .None do return RESTART_NAMES[g.restart]
+		return fmt.tprintf("%s   %s card: %s", RESTART_NAMES[g.restart], "Yellow" if g.card == .Yellow else "RED", data(&g.players[g.card_for]).name)
 	}
-	if paused do msg = "PAUSED"
-	if msg != "" do fmt.sbprintf(b, "   \e[1;38;2;255;236;90m%s", msg)
-	c := data(&g.players[g.teams[max(human, 0)].controlled])
-	who := fmt.tprintf("%d %s", c.number, c.name) if human >= 0 else "Computer v computer"
-	if human >= 0 && g.event_age[human] < 75 && g.event[human] != .None {
-		by := data(&g.players[g.event_by[human]]).name
-		did := ""
-		switch g.event[human] {
-		case .None:
-		case .Pass: did = fmt.tprintf("pass to %s", by)
-		case .Free_Pass: did = "pass into space"
-		case .Kick: did = "kick"
-		case .Shot: did = fmt.tprintf("shot by %s", by)
-		case .Slide: did = "slide tackle"
-		case .Tackle_Won: did = "tackle won"
-		case .Header: did = "header"
-		}
-		who = fmt.tprintf("%-16s %-22s", who, did)
-	}
-	fmt.sbprintf(b, "\e[%d;1H\e[0;48;2;0;0;0m\e[2K\e[1;38;2;255;236;90m  %s\e[22;38;2;150;180;150m   %s", t.rows, who, stats if stats != "" else "WASD run   Space pass / hold to kick / tackle   P pause   R renderer   Q quit")
-	strings.write_string(b, "\e[0m")
+	return ""
+}
+
+// Your player, and what the last press of the button did.
+whats_on :: proc(g: ^Game, human: int) -> string {
+	if human < 0 do return "Computer v computer"
+	c := data(&g.players[g.teams[human].controlled])
+	who := fmt.tprintf("%d %s", c.number, c.name)
+	event := g.event[human]
+	if g.event_age[human] >= 75 || event == .None do return who
+	name := data(&g.players[g.event_by[human]]).name if event == .Pass || event == .Shot else ""
+	return fmt.tprintf("%-16s %-22s", who, fmt.tprint(EVENT_NAMES[event], name, sep = ""))
 }
 
 // Everything one sitting needs.

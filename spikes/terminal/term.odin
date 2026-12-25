@@ -145,28 +145,32 @@ term_read :: proc(t: ^Term) {
 	}
 }
 
-// Consumes complete CSI sequences; returns bytes used.
+// Handles every complete sequence; returns bytes used.
 parse_input :: proc(t: ^Term, b: []u8) -> int {
 	i := 0
 	for i < len(b) {
 		if b[i] != 0x1b { i += 1; continue }
-		if i + 1 >= len(b) do return i
-		if b[i + 1] == '_' { // a reply about pictures, up to ESC backslash
-			j := i + 2
-			for j + 1 < len(b) && !(b[j] == 0x1b && b[j + 1] == '\\') do j += 1
-			if j + 1 >= len(b) do return i
-			if strings.has_suffix(string(b[i + 2:j]), "i=99;OK") do t.img_ok = true
-			i = j + 2
-			continue
-		}
-		if b[i + 1] != '[' { i += 2; continue }
-		j := i + 2
-		for j < len(b) && !(b[j] >= 0x40 && b[j] <= 0x7e) do j += 1
-		if j >= len(b) do return i
-		handle_csi(t, b[i + 2:j], b[j])
-		i = j + 1
+		n := sequence_length(b[i:])
+		if n == 0 do return i
+		seq := b[i:][:n]
+		i += n
+		if seq[1] == '[' do handle_csi(t, seq[2:n - 1], seq[n - 1])
+		// The answer to whether pictures work.
+		if seq[1] == '_' && strings.has_suffix(string(seq), "i=99;OK\e\\") do t.img_ok = true
 	}
 	return i
+}
+
+// Of the escape sequence at the start of b, or 0 if its end has not arrived.
+sequence_length :: proc(b: []u8) -> int {
+	if len(b) < 2 do return 0
+	switch b[1] {
+	case '_': return strings.index(string(b), "\e\\") + 2 if strings.contains(string(b), "\e\\") else 0
+	case '[':
+		for ch, i in b[2:] do if ch >= 0x40 && ch <= 0x7e do return i + 3
+		return 0
+	}
+	return 2
 }
 
 handle_csi :: proc(t: ^Term, params: []u8, final: u8) {
@@ -186,26 +190,14 @@ handle_csi :: proc(t: ^Term, params: []u8, final: u8) {
 		}
 	}
 	code, mods, event := p[0][0], max(p[1][0], 1) - 1, p[1][1]
-	key: Key
-	is_game := true
 	switch final {
 	case 'O': t.held = {}; return // focus lost: no key-ups will arrive
 	case 'n': t.acks += 1; return
-	case 'A': key = .Up
-	case 'B': key = .Down
-	case 'C': key = .Right
-	case 'D': key = .Left
+	case 'A' ..= 'D': code = ARROWS[final - 'A']
 	case 'u':
-		switch code {
-		case 'w': key = .Up
-		case 's': key = .Down
-		case 'a': key = .Left
-		case 'd': key = .Right
-		case ' ', 'j', 'k', 13: key = .Fire
-		case: is_game = false
-		}
 	case: return
 	}
+	key, is_game := game_key(code)
 	if is_game {
 		if event == 3 do t.held[key] = false
 		else {
@@ -216,6 +208,19 @@ handle_csi :: proc(t: ^Term, params: []u8, final: u8) {
 		if code == 'c' && mods & 4 != 0 do t.quit = true
 		append(&t.pressed, rune(code))
 	}
+}
+
+ARROWS := [4]int{'w', 's', 'd', 'a'} // up, down, right, left
+
+game_key :: proc(code: int) -> (key: Key, ok: bool) {
+	switch code {
+	case 'w': return .Up, true
+	case 's': return .Down, true
+	case 'a': return .Left, true
+	case 'd': return .Right, true
+	case ' ', 'j', 'k', 13: return .Fire, true
+	}
+	return
 }
 
 // Stick direction 0..7 clockwise from up, or -1.
