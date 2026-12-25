@@ -87,21 +87,24 @@ pick_shot :: proc(g: ^Game, by, toward: int, line: f32) -> (dir, spin: int, ok: 
 	best: f32 = -1
 	for k in -1 ..= 1 do for s in -1 ..= 1 {
 		q := (toward + k + 8) % 8
-		b := g.ball
-		b.pos += DIRS[g.players[by].facing] * 18 // he runs on until the kick threshold
-		b.dest = kick_dest(g, g.players[by].team, b.pos, q)
-		b.speed, b.z, b.vz = 2208, 0, 1.25
-		b.kind, b.after, b.kick_dir, b.spin = .Kick, 0, q, 0
-		for i in 0 ..< 90 {
-			if i & 1 == 1 do aftertouch(&b, (q + 2 * s + 8) % 8 if s != 0 else -1)
-			was := b.pos
-			step_ball_motion(&b)
-			if (was.y - line) * (b.pos.y - line) > 0 do continue
-			if b.pos.x > GOAL_L - 5 && b.pos.x < GOAL_R + 5 && b.z < BAR_Z + 2 {
-				if gap := abs(b.pos.x - keeper); gap > best { best, dir, spin, ok = gap, q, s, true }
-			}
-			break
-		}
+		x := try_shot(g, by, q, s, line) or_continue
+		if gap := abs(x - keeper); gap > best do best, dir, spin, ok = gap, q, s, true
+	}
+	return
+}
+
+// Where a shot would cross the goal line, if it would go in.
+try_shot :: proc(g: ^Game, by, dir, spin: int, line: f32) -> (x: f32, ok: bool) {
+	b := g.ball
+	b.pos += DIRS[g.players[by].facing] * 18 // he runs on until the kick threshold
+	b.dest = kick_dest(g, g.players[by].team, b.pos, dir)
+	b.speed, b.z, b.vz = 2208, 0, 1.25
+	b.kind, b.after, b.kick_dir, b.spin = .Kick, 0, dir, 0
+	for i in 0 ..< 90 {
+		if i & 1 == 1 do aftertouch(&b, (dir + 2 * spin + 8) % 8 if spin != 0 else -1)
+		was := b.pos.y
+		step_ball_motion(&b)
+		if (was - line) * (b.pos.y - line) <= 0 do return b.pos.x, b.pos.x > GOAL_L - 5 && b.pos.x < GOAL_R + 5 && b.z < BAR_Z + 2
 	}
 	return
 }

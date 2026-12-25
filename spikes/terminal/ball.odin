@@ -130,31 +130,30 @@ do_pass :: proc(g: ^Game, by: int) {
 // Ten updates after a kick the stick moves the ball's destination [S].
 aftertouch :: proc(b: ^Ball, dir: int) {
 	if b.kind == .None do return
-	rel := (dir - b.kick_dir + 8) % 8 if dir >= 0 else -1
-	if b.spin == 0 {
-		if rel >= 1 && rel <= 3 do b.spin = 1
-		if rel >= 5 && rel <= 7 do b.spin = -1
-	}
+	held := dir >= 0
+	off := (dir - b.kick_dir + 12) % 8 - 4 if held else 0 // eighths of a turn from the kick
+	if b.spin == 0 && off != -4 do b.spin = math.sign(off)
 	if b.spin != 0 {
 		side := DIRS[(b.kick_dir + 2) % 8] * f32(b.spin)
 		b.dest += side * SPIN_STEP[b.after] * (32 if b.kind == .Kick else 16)
 	}
-	if b.after == 4 {
-		forward := rel == 0 || rel == 1 || rel == 7
-		back := rel >= 3 && rel <= 5
-		if b.kind == .Kick && !forward {
-			scale: f32 = 0.875 if b.kick_dir % 2 == 1 else 0.75 if b.kick_dir % 4 == 0 else 1
-			b.speed = (2688 if back else 2560) * scale
-			// The original lifts it unless the stick is held forward, which sends
-			// a shot from the edge of the box over the bar; here only back does.
-			if back do b.vz = 2.0
-		} else if b.kind == .Pass && rel >= 0 && !forward {
-			b.speed *= 1.125
-		}
+	forward := held && abs(off) <= 1
+	if b.after == 4 && !forward {
+		if b.kind == .Kick do settle_kick(b, abs(off) >= 3)
+		else if held do b.speed *= 1.125
 	}
 	b.after += 1
 	if b.after >= 10 do b.kind = .None
 }
+
+// The original lifts a kick unless the stick is held forward, which sends a
+// shot from the edge of the box over the bar; here only pulling back does.
+settle_kick :: proc(b: ^Ball, back: bool) {
+	b.speed = (2688 if back else 2560) * KICK_SCALE[b.kick_dir % 4]
+	if back do b.vz = 2.0
+}
+
+KICK_SCALE := [4]f32{0.75, 0.875, 1, 0.875} // along, slanting, across
 
 update_ball :: proc(g: ^Game) {
 	b := &g.ball
