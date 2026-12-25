@@ -32,26 +32,31 @@ ai_input :: proc(g: ^Game, team: int) -> Input {
 ai_restart :: proc(g: ^Game, t: ^Team, goal: [2]f32) -> Input {
 	if g.timer < 100 + (g.tick * 7) % 40 do return IDLE
 	if t.held > 0 do return {-1, t.ai_timer > 0} // finish the tap, or hold for a kick
-	b := &g.ball
+	to_goal := goal - g.ball.pos
 	t.ai_spin, t.ai_timer = 0, 0
 	if g.restart == .Penalty {
 		t.ai_timer = 1
-		return {(dir_of({0, goal.y - b.pos.y}) + rnd(g, 3) + 7) % 8, true}
+		return {(dir_of({0, to_goal.y}) + rnd(g, 3) + 7) % 8, true}
 	}
-	if g.restart == .Free_Kick && dist2(goal, b.pos) < 170 * 170 {
-		if aim, spin, ok := pick_shot(g, g.taker, dir_of(goal - b.pos), goal.y); ok {
+	if g.restart == .Free_Kick && linalg.length2(to_goal) < 170 * 170 {
+		if aim, spin, ok := pick_shot(g, g.taker, dir_of(to_goal), goal.y); ok {
 			t.ai_timer, t.ai_spin = 1, spin
 			return {aim, true}
 		}
 	}
-	best, bs := -1, f32(-1e9)
-	for dir in 0 ..< 8 do if legal_restart_dir(g, dir) {
-		to := pass_target(g, g.taker, dir)
-		s := f32(rnd(g, 60)) + (100 if to >= 0 else 0) + linalg.dot(DIRS[dir], linalg.normalize(goal - b.pos)) * 40
-		if s > bs { best, bs = dir, s }
-	}
+	dir := restart_dir(g, linalg.normalize(to_goal))
 	if g.restart == .Corner || g.restart == .Goal_Kick && rnd(g, 3) == 0 do t.ai_spin, t.ai_timer = 1, 1
-	return {best, true}
+	return {dir, true}
+}
+
+// Towards a team-mate if there is one, and rather forwards.
+restart_dir :: proc(g: ^Game, forward: [2]f32) -> int {
+	best, bs := -1, f32(-1e9)
+	for d, k in DIRS do if legal_restart_dir(g, k) {
+		s := f32(rnd(g, 60)) + (100 if pass_target(g, g.taker, k) >= 0 else 0) + linalg.dot(d, forward) * 40
+		if s > bs { best, bs = k, s }
+	}
+	return best
 }
 
 // Without the ball: run to meet it, and now and then go in.
