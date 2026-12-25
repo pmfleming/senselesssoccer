@@ -130,7 +130,7 @@ term_wait :: proc(t: ^Term, d: time.Duration) {
 	if t.sent < len(t.out.buf) do p[0].events += {.OUT}
 	ns := uint(max(d, 0))
 	limit := linux.Time_Spec{ns / 1e9, ns % 1e9}
-	_ = linux.ppoll(p[:], &limit, nil) // a signal only ends the wait early
+	_, _ = linux.ppoll(p[:], &limit, nil) // a signal only ends the wait early
 }
 
 term_read :: proc(t: ^Term) {
