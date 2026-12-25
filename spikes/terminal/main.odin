@@ -55,6 +55,7 @@ main :: proc() {
 
 RESTART_NAMES := [Restart]string{
 	.Kick_Off = "Kick-off", .Throw_In = "Throw-in", .Corner = "Corner", .Goal_Kick = "Goal kick", .Keeper = "Keeper's ball",
+	.Free_Kick = "Free kick", .Penalty = "PENALTY",
 }
 
 hud :: proc(b: ^strings.Builder, t: ^Term, g: ^Game, human: int, paused: bool, stats: string) {
@@ -65,7 +66,9 @@ hud :: proc(b: ^strings.Builder, t: ^Term, g: ^Game, human: int, paused: bool, s
 	case .Goal: msg = fmt.tprintf("GOAL!  %s%s", data(&g.players[g.scorer]).name, " (o.g.)" if g.players[g.scorer].team != g.scored_by else "")
 	case .Half_Time: msg = "HALF TIME"
 	case .Full_Time: msg = "FULL TIME   N: new match   Q: quit"
-	case .Restart: msg = RESTART_NAMES[g.restart]
+	case .Restart:
+		msg = RESTART_NAMES[g.restart]
+		if g.card != .None do msg = fmt.tprintf("%s   %s card: %s", msg, "Yellow" if g.card == .Yellow else "RED", data(&g.players[g.card_for]).name)
 	case .Play:
 	}
 	if paused do msg = "PAUSED"

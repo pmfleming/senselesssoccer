@@ -15,7 +15,7 @@ solo_report :: proc(matches: int) {
 	defer free(g)
 	ends: [Run_End]int
 	shot_ends: [Shot_End]int
-	runs, run_frames, long_runs, goals, against := 0, 0, 0, 0, 0
+	runs, run_frames, long_runs, goals, against, fouled := 0, 0, 0, 0, 0, 0
 	gained: f32
 	for m in 0 ..< matches {
 		game_init(g, u32(m * 7919 + 3), 3)
@@ -94,6 +94,7 @@ solo_report :: proc(matches: int) {
 				ends[end] += 1
 			}
 		}
+		fouled += g.fouls[1]
 		goals += g.teams[0].score
 		against += g.teams[1].score
 	}
@@ -104,5 +105,5 @@ solo_report :: proc(matches: int) {
 	for v in shot_ends do total += v
 	fmt.printfln("\nshots %.1f per match", f64(total) / n)
 	for e in Shot_End do fmt.printf("  %v %.0f%%", e, 100 * f64(shot_ends[e]) / f64(max(total, 1)))
-	fmt.printfln("\ngoals for %.2f, against %.2f", f64(goals) / n, f64(against) / n)
+	fmt.printfln("\nfouled %.2f per match, goals for %.2f, against %.2f", f64(fouled) / n, f64(goals) / n, f64(against) / n)
 }

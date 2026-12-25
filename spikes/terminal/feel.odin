@@ -17,6 +17,7 @@ Feel :: struct {
 	spells, spell_frames: int, // possession by the human's controlled player
 	lost_touch:    int, // dribble ended with nobody taking the ball
 	goals, against: int,
+	fouls: [2]int,
 }
 
 feel_report :: proc(matches: int) {
@@ -112,7 +113,7 @@ feel_report :: proc(matches: int) {
 			if was_owner >= 0 && was_owner < 11 && g.owner < 0 && b.kind == .None && g.phase == .Play do f.lost_touch += 1
 			was_owner = g.owner
 		}
-		f.goals += t_score(g, 0); f.against += t_score(g, 1)
+		f.fouls += g.fouls; f.goals += t_score(g, 0); f.against += t_score(g, 1)
 	}
 	n := f64(matches)
 	for k in Press_Kind {
@@ -123,6 +124,7 @@ feel_report :: proc(matches: int) {
 	fmt.printfln("passes reaching a team-mate %d, intercepted %d", f.reached, f.lost)
 	fmt.printfln("slides %d, won the ball %d", f.slides, f.won)
 	fmt.printfln("possession spells %.1f per match, mean %.2f s, ended with the ball just running away %.1f", f64(f.spells) / n, f64(f.spell_frames) / f64(max(f.spells, 1)) / HZ, f64(f.lost_touch) / n)
+	fmt.printfln("fouls by the player %.2f, by the computer %.2f per match", f64(f.fouls[0]) / n, f64(f.fouls[1]) / n)
 	fmt.printfln("goals for %.2f, against %.2f", f64(f.goals) / n, f64(f.against) / n)
 }
 

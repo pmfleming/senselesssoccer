@@ -106,6 +106,11 @@ cast_shadow :: proc(f: ^Frame, x, y: int) {
 
 draw_player :: proc(f: ^Frame, g: ^Game, p: ^Player, index: int) {
 	x, y, z := int(math.round(p.pos.x)), int(math.round(p.pos.y)), int(p.z)
+	if p.state == .Off do return
+	if g.phase == .Restart && g.card != .None && g.card_for == index { // held up over his head
+		rect(f, x - 2, y - 27, x + 2, y - 20, .Black)
+		rect(f, x - 1, y - 26, x + 1, y - 21, .Yellow if g.card == .Yellow else .Red)
+	}
 	if p.state != .Normal {
 		// Slides go feet first, headers and dives head first.
 		head_first := p.state == .Header || p.state == .Dive

@@ -37,7 +37,7 @@ AIR_FRICTION :: 10.0 // [S]
 D7 :: 0.70710678
 DIRS := [8][2]f32{{0, -1}, {D7, -D7}, {1, 0}, {D7, D7}, {0, 1}, {-D7, D7}, {-1, 0}, {-D7, -D7}}
 
-State :: enum { Normal, Slide, Down, Header, Dive }
+State :: enum { Normal, Slide, Down, Header, Dive, Off }
 
 Player :: struct {
 	team, slot: int, // slot 0 is the keeper
@@ -51,6 +51,7 @@ Player :: struct {
 	moving:     bool,
 	vel:        [2]f32, // dive
 	won:        bool,
+	booked, sent_off: bool,
 }
 
 Kick_Kind :: enum { None, Kick, Pass }
@@ -68,7 +69,7 @@ Ball :: struct {
 }
 
 Phase :: enum { Play, Restart, Goal, Half_Time, Full_Time }
-Restart :: enum { Kick_Off, Throw_In, Corner, Goal_Kick, Keeper }
+Restart :: enum { Kick_Off, Throw_In, Corner, Goal_Kick, Keeper, Free_Kick, Penalty }
 
 // What the last press of a button did, for the display.
 Event :: enum { None, Pass, Free_Pass, Kick, Shot, Slide, Tackle_Won, Header }
@@ -113,7 +114,12 @@ Game :: struct {
 	scored_by: int, // team credited
 	cam, lead: [2]f32,
 	pred:      [40]([3]f32), // ball every 4 frames: x, y, z
-	shots, passes: [2]int,
+	shots, passes, fouls: [2]int,
+	foul_by, foul_on: int, // foul_by is -1 unless the whistle is about to go
+	card:      Card,
+	card_for:  int,
+	referee:   int,
+	penalty:   bool, // just struck, the keeper has yet to choose
 	event:      [2]Event,
 	event_by:   [2]int, // who did it, or for a pass who it is meant for
 	event_age:  [2]int,
@@ -160,6 +166,8 @@ game_init :: proc(g: ^Game, seed: u32, minutes: int) {
 	case: g.rate = 9
 	}
 	g.half = 1
+	g.foul_by = -1
+	g.referee = rnd(g, 16)
 	g.teams[0].up = true
 	for &p, i in g.players {
 		p.team, p.slot = i / 11, i % 11
@@ -250,7 +258,11 @@ launch :: proc(g: ^Game, by: int, dest: [2]f32, speed, vz: f32, kind: Kick_Kind,
 	g.owner = -1
 	g.kicked = g.tick
 	g.poss = p.team
-	if g.phase == .Restart do g.phase = .Play
+	if g.phase == .Restart {
+		g.phase = .Play
+		g.penalty = g.restart == .Penalty
+		send_off(g)
+	}
 }
 
 // Where a kick goes. Eight directions rarely point at the goal, so near it a
@@ -442,18 +454,26 @@ begin_restart :: proc(g: ^Game, kind: Restart, team: int, at: [2]f32) {
 	g.owner, g.poss = -1, team
 	base := team * 11
 	switch kind {
-	case .Kick_Off: g.taker = base + 10
+	case .Kick_Off, .Penalty:
+		g.taker = base + 10
+		for g.players[g.taker].sent_off do g.taker -= 1
 	case .Goal_Kick, .Keeper: g.taker = base
-	case .Throw_In, .Corner:
+	case .Throw_In, .Corner, .Free_Kick:
 		best := f32(1e9)
 		for i in base + 1 ..< base + 11 {
+			if g.players[i].sent_off || g.players[i].state == .Down do continue
 			if d := dist2(g.players[i].pos, at); d < best { best = d; g.taker = i }
 		}
 	}
 	for &t in g.teams { t.receiver = -1; t.held = -1 }
 	g.teams[team].controlled = g.taker
 	for &p, i in g.players {
-		if kind != .Keeper { p.state = .Normal; p.lock = 0; p.z = 0 }
+		if p.state == .Off do continue
+		if kind != .Keeper {
+			// A man brought down stays down while the referee deals with it.
+			if p.state != .Down || kind != .Free_Kick && kind != .Penalty do p.state = .Normal
+			p.lock, p.z = 0, 0
+		}
 		if p.slot == 0 { p.dest = keeper_home(g, &p) } else {
 			ref := at
 			if kind == .Goal_Kick || kind == .Keeper do ref = {CX, CY}
@@ -478,7 +498,7 @@ begin_restart :: proc(g: ^Game, kind: Restart, team: int, at: [2]f32) {
 			p.dest = at
 			inward: int
 			switch kind {
-			case .Kick_Off, .Goal_Kick, .Keeper: inward = 0 if g.teams[team].up else 4
+			case .Kick_Off, .Goal_Kick, .Keeper, .Free_Kick, .Penalty: inward = 0 if g.teams[team].up else 4
 			case .Throw_In: inward = 2 if at.x < CX else 6
 			case .Corner: inward = 2 if at.x < CX else 6
 			}
@@ -489,11 +509,14 @@ begin_restart :: proc(g: ^Game, kind: Restart, team: int, at: [2]f32) {
 			p.dest = at + linalg.normalize(v) * 60
 		}
 	}
+	if kind == .Penalty do clear_box(g, team)
 }
 
 legal_restart_dir :: proc(g: ^Game, dir: int) -> bool {
 	v := DIRS[dir]
 	p := g.ball.pos
+	if g.restart == .Free_Kick do return true
+	if g.restart == .Penalty do return v.y * (goal_y(g, g.players[g.taker].team) - p.y) > 0
 	if p.x < X0 + 10 && v.x < 0.1 || p.x > X1 - 10 && v.x > -0.1 {
 		// Corner takers may also play along the goal line's perpendicular.
 		return g.restart == .Corner && v.x * (CX - p.x) >= 0 && v.y * (CY - p.y) > 0
@@ -550,7 +573,9 @@ move_players :: proc(g: ^Game) {
 		case .Slide:
 			p.pos += DIRS[p.facing] * (p.speed / TURN)
 			if !p.won && b.z <= 8 && p.speed >= 512 && g.phase == .Play {
-				if dist2(p.pos + DIRS[p.facing] * 4, b.pos) <= 72 {
+				if man_first(g, i) {
+					if dist2(p.pos, g.players[g.owner].pos) <= 32 do bring_down(g, i, g.owner, true)
+				} else if dist2(p.pos + DIRS[p.facing] * 4, b.pos) <= 72 {
 					// Ball comes away at 125% of the slide, 100% for the computer [S].
 					sp := p.speed * (1 if g.teams[p.team].cpu else 1.25)
 					launch(g, i, b.pos + DIRS[p.facing] * 1000, sp, 0, .Pass, p.facing)
@@ -559,9 +584,7 @@ move_players :: proc(g: ^Game) {
 					p.speed *= 0.5
 					note(g, p.team, .Tackle_Won, i)
 				} else if g.owner >= 0 && g.players[g.owner].team != p.team && dist2(p.pos, g.players[g.owner].pos) <= 32 {
-					o := &g.players[g.owner] // brought down; no referee in this spike
-					o.state, o.timer = .Down, 50
-					g.owner = -1
+					bring_down(g, i, g.owner, false)
 				}
 			}
 			p.speed = max(0, p.speed - 96) // [S]
@@ -584,6 +607,7 @@ move_players :: proc(g: ^Game) {
 			p.vel *= 0.9
 			p.z = max(0, p.z - 0.25)
 			if p.timer == 0 { p.state = .Normal; p.z = 0 }
+		case .Off: continue
 		}
 		p.pos.x = clamp(p.pos.x, 60, 612)
 		p.pos.y = clamp(p.pos.y, 112, 786)
@@ -596,6 +620,7 @@ update_keeper :: proc(g: ^Game, i: int) {
 	p := &g.players[i]
 	b := &g.ball
 	if g.phase != .Play do return
+	if g.penalty && g.players[g.ball.by].team != p.team { penalty_dive(g, p); return }
 	sk := 5 if p.team == LIVERPOOL else 4
 	own_y: f32 = Y1 if g.teams[p.team].up else Y0
 	// Hands: within reach of the ball.
@@ -780,14 +805,15 @@ team_turn :: proc(g: ^Game, team: int, human: Input) {
 	if g.phase == .Restart {
 		if team != g.players[g.taker].team do return
 		p := &g.players[g.taker]
-		ready := dist2(p.pos, p.dest) < 4 && g.timer > 25
+		wait := 90 if g.restart == .Penalty else 60 if g.restart == .Free_Kick else 25
+		ready := dist2(p.pos, p.dest) < 4 && g.timer > wait
 		if in_.dir >= 0 && legal_restart_dir(g, in_.dir) do p.facing = in_.dir
 		if !ready { if !in_.fire do t.held = 0; return }
 		auto := g.timer > 500 // [S] anti-stall
 		if tap || kick || auto {
 			t.held = -1 if in_.fire else 0
 			if g.restart == .Keeper || g.restart == .Goal_Kick do g.ball.pos = p.pos + DIRS[p.facing] * 6
-			if kick && g.restart != .Throw_In do do_kick(g, g.taker)
+			if (kick || g.restart == .Penalty) && g.restart != .Throw_In do do_kick(g, g.taker)
 			else do do_pass(g, g.taker)
 			if g.restart == .Throw_In { g.ball.z = 10; g.ball.vz = 0.4 }
 			p.lock = 40
@@ -916,8 +942,20 @@ ai_input :: proc(g: ^Game, team: int) -> Input {
 	b := &g.ball
 	goal := [2]f32{CX, goal_y(g, team)}
 	if g.phase == .Restart {
-		if g.players[g.taker].team != team || g.timer < 60 + (g.tick * 7) % 40 do return {-1, false}
-		if t.held > 0 do return {-1, t.ai_spin != 0} // finish the tap, or hold for a kick
+		if g.players[g.taker].team != team || g.timer < 100 + (g.tick * 7) % 40 do return {-1, false}
+		if t.held > 0 do return {-1, t.ai_timer > 0} // finish the tap, or hold for a kick
+		t.ai_spin, t.ai_timer = 0, 0
+		ahead := dir_of({0, goal.y - b.pos.y})
+		if g.restart == .Penalty {
+			t.ai_timer = 1
+			return {(ahead + rnd(g, 3) + 7) % 8, true}
+		}
+		if g.restart == .Free_Kick && dist2(goal, b.pos) < 170 * 170 {
+			if aim, spin, ok := pick_shot(g, g.taker, dir_of(goal - b.pos), goal.y); ok {
+				t.ai_timer, t.ai_spin = 1, spin
+				return {aim, true}
+			}
+		}
 		best, bs := -1, f32(-1e9)
 		for dir in 0 ..< 8 {
 			if !legal_restart_dir(g, dir) do continue
@@ -925,7 +963,7 @@ ai_input :: proc(g: ^Game, team: int) -> Input {
 			s := f32(rnd(g, 60)) + (100 if to >= 0 else 0) + linalg.dot(DIRS[dir], linalg.normalize(goal - b.pos)) * 40
 			if s > bs { best, bs = dir, s }
 		}
-		t.ai_spin = 1 if g.restart == .Corner || (g.restart == .Goal_Kick && rnd(g, 3) == 0) else 0
+		if g.restart == .Corner || g.restart == .Goal_Kick && rnd(g, 3) == 0 do t.ai_spin, t.ai_timer = 1, 1
 		return {best, true}
 	}
 	if g.phase != .Play do return {-1, false}
@@ -948,6 +986,7 @@ ai_input :: proc(g: ^Game, team: int) -> Input {
 		if opp_has && d < 200 && t.held == 0 { // slides in only from close by, at a man turned away [S]
 			turn := (g.players[g.owner].facing - dir + 8) % 8
 			if turn >= 2 && turn <= 6 && rnd(g, 12) == 0 do return {dir, true}
+			if rnd(g, 250) == 0 do return {dir, true} // now and then a rash one from behind
 		}
 		return {dir, false}
 	}
@@ -1048,6 +1087,8 @@ game_step :: proc(g: ^Game, human: [2]Input) {
 	update_ball(g)
 	if g.phase == .Play { update_keeper(g, 0); update_keeper(g, 11) }
 	move_players(g)
+	if g.foul_by >= 0 && g.phase == .Play do whistle(g)
+	g.foul_by = -1
 	if g.phase == .Play do update_possession(g)
 
 	// Camera [S]: lead of up to 40 in the ball's direction, error/16, max 5.
