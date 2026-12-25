@@ -3,6 +3,7 @@ package main
 import "core:log"
 import "core:math"
 import "core:math/linalg"
+import "core:strings"
 import "core:testing"
 
 HZ :: 50 // the original's steps per second
@@ -63,6 +64,14 @@ tap_passes_and_hold_kicks :: proc(t: ^testing.T) {
 	for g.ball.kind != .None do steps(g, 1, {2, false})
 	v := g.ball.dest - from
 	near(t, "full aftertouch, degrees", math.to_degrees(math.atan2(f64(v.x), f64(-v.y))), 36, 4)
+
+	// A press before the ball arrives plays it first time.
+	alone(g)
+	g.owner, g.ball.by, g.ball.by_team = -1, 9, 0
+	g.ball.pos, g.ball.dest, g.ball.speed = {300, 580}, {300, 1580}, 1200
+	steps(g, 4, {-1, true})
+	steps(g, 10, IDLE)
+	testing.expect(t, g.passes[0] == 1 && g.ball.by == 8)
 }
 
 // How often, of 200 chances, a United player next to the ball takes it.
@@ -88,17 +97,6 @@ who_may_take_the_ball :: proc(t: ^testing.T) {
 	testing.expect_value(t, taken({0, -3}, loose = true, in_control = false), 0)
 	testing.expect_value(t, taken({0, 5}), 0) // through the back of the man on the ball
 	near(t, "face to face, %", f64(taken({0, -3})) / 2, 28, 10)
-}
-
-@(test)
-a_press_before_the_ball_arrives_counts :: proc(t: ^testing.T) {
-	g := new(Game, context.temp_allocator)
-	alone(g)
-	g.owner, g.ball.by, g.ball.by_team = -1, 9, 0
-	g.ball.pos, g.ball.dest, g.ball.speed = {300, 580}, {300, 1580}, 1200
-	steps(g, 4, {-1, true})
-	steps(g, 10, IDLE)
-	testing.expect(t, g.passes[0] == 1 && g.ball.by == 8)
 }
 
 @(test)
@@ -133,7 +131,10 @@ referee :: proc(t: ^testing.T) {
 	// The last man goes for good, whether by a red or a second yellow.
 	g.players[13].booked, g.players[13].sent_off = true, false
 	g.referee = 15
-	for !g.players[13].sent_off { g.foul_by, g.foul_on = 13, 8; whistle(g) }
+	for !g.players[13].sent_off {
+		g.foul_by, g.foul_on = 13, 8; whistle(g)
+		testing.expect(t, g.card != .Yellow, "a second yellow is a red")
+	}
 	for &p in g.players do p.timer = 0
 	steps(g, 600, IDLE)
 	testing.expect_value(t, g.players[13].state, State.Off)
@@ -313,11 +314,67 @@ keys_and_replies :: proc(t: ^testing.T) {
 @(test)
 pixels_to_cells :: proc(t: ^testing.T) {
 	testing.expect_value(t, pack_cell({.Red, .Grass, .Grass, .Red}), Cell{0b1001, .Red, .Grass})
-	testing.expect_value(t, pack_cell({.Red, .Red}), Cell{0, .Red, .Red})
 	// A third colour goes to the nearer of the two kept.
 	testing.expect_value(t, pack_cell({.White, .White, .Black, .Black, .Net}), Cell{0b10011, .White, .Black})
-	f := Frame{w = 1, h = 1, px = {.Red}}
+
+	sent :: proc(e: ^Encoder, f: ^Frame, p: Picture) -> string {
+		b := strings.builder_make(context.temp_allocator)
+		if e.mode == .Kitty do encode_kitty(e, &b, f, p)
+		else do encode_cells(e, &b, f, p)
+		return strings.to_string(b)
+	}
+	f := Frame{w = 2, h = 2, px = {.Red, .Red, .Red, .Red}}
+	e := Encoder{mode = .Half}
+	defer delete(e.prev)
+	at := Picture{cols = 2, rows = 1, top = 5, left = 7, scale = 1}
+	testing.expect_value(t, sent(&e, &f, at), "\e[5;7H\e[48;2;221;0;0m  ")
+	testing.expect_value(t, sent(&e, &f, at), "") // nothing changed, nothing sent
+	f.px[1] = .Black
+	testing.expect_value(t, sent(&e, &f, at), "\e[5;8H\e[48;2;0;0;0m\e[38;2;221;0;0m▄")
+
+	k := Encoder{mode = .Kitty}
+	defer delete(k.rgb)
+	testing.expect_value(t, sent(&k, &f, at), "\e[5;7H\e_Ga=T,q=2,f=24,i=1,p=1,C=1,s=2,v=2,c=2,r=1,m=0;3QAAAAAA3QAA3QAA\e\\")
+	big: Frame
+	frame_resize(&big, 64, 64) // too long for one piece
+	defer delete(big.px)
+	testing.expect_value(t, strings.count(sent(&k, &big, at), "m=1;"), 3)
+
 	out: [16]u8
-	enlarge(out[:], &f, 2)
+	enlarge(out[:], &Frame{w = 1, h = 1, px = {.Red}}, 2)
 	testing.expect_value(t, out, [16]u8{221, 0, 0, 255, 221, 0, 0, 255, 221, 0, 0, 255, 221, 0, 0, 255})
+}
+
+@(test)
+pictures_fit_the_window :: proc(t: ^testing.T) {
+	for size in ([5][4]int{{80, 24, 0, 0}, {120, 40, 10, 20}, {213, 60, 9, 20}, {400, 120, 5, 10}, {60, 90, 8, 16}}) {
+		k := Term{cols = size[0], rows = size[1], cw = size[2], ch = size[3]}
+		for mode in Mode do for wide in ([2]bool{false, true}) {
+			p := place_picture(&k, mode, wide)
+			testing.expectf(t, p.top >= 2 && p.top + p.rows <= k.rows && p.left >= 1 && p.left + p.cols <= k.cols + 1, "%v %v %v", size, mode, p)
+			testing.expect(t, p.w > 0 && p.h > 0 && (wide || p.w <= AMIGA_W && p.h <= AMIGA_H))
+			across, down := k.cols - p.cols - 2 * (p.left - 1), k.rows - 2 - p.rows - 2 * (p.top - 2)
+			testing.expect(t, across / 2 == 0 && down / 2 == 0, "in the middle")
+		}
+	}
+}
+
+@(test)
+words_on_the_screen :: proc(t: ^testing.T) {
+	g := new(Game, context.temp_allocator)
+	game_init(g, 1, 3)
+	testing.expect_value(t, headline(g), "Kick-off")
+	testing.expect_value(t, whats_on(g, 0), "9 Isak")
+	testing.expect_value(t, whats_on(g, -1), "Computer v computer")
+	note(g, 0, .Pass, 8)
+	testing.expect_value(t, strings.trim_space(whats_on(g, 0)), "9 Isak           pass to Wirtz")
+	g.card, g.card_for, g.restart = .Red, 13, .Penalty
+	testing.expect_value(t, headline(g), "PENALTY   RED card: Yoro")
+	g.phase, g.scorer, g.scored_by = .Goal, 13, 0
+	testing.expect_value(t, headline(g), "GOAL!  Yoro (o.g.)")
+	b := strings.builder_make(context.temp_allocator)
+	hud(&b, &Term{rows = 30}, g, 0, true, "61 fps")
+	s := strings.to_string(b)
+	for part in ([4]string{"LIVERPOOL", "PAUSED", "\e[30;1H", "61 fps"}) do testing.expect(t, strings.contains(s, part), part)
+	testing.expect(t, !strings.contains(s, "GOAL"))
 }
