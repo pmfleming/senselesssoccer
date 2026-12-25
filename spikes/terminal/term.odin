@@ -179,16 +179,7 @@ handle_csi :: proc(t: ^Term, params: []u8, final: u8) {
 		if final == 'c' do t.da_seen = true
 		return
 	}
-	// code[:alt] ; mods[:event]
-	p: [3][3]int
-	f, s := 0, 0
-	for ch in params {
-		switch {
-		case ch == ';': f += 1; s = 0
-		case ch == ':': s += 1
-		case ch >= '0' && ch <= '9' && f < 3 && s < 3: p[f][s] = p[f][s] * 10 + int(ch - '0')
-		}
-	}
+	p := csi_numbers(params) // code[:alt] ; mods[:event]
 	code, mods, event := p[0][0], max(p[1][0], 1) - 1, p[1][1]
 	switch final {
 	case 'O': t.held = {}; return // focus lost: no key-ups will arrive
@@ -197,17 +188,26 @@ handle_csi :: proc(t: ^Term, params: []u8, final: u8) {
 	case 'u':
 	case: return
 	}
-	key, is_game := game_key(code)
-	if is_game {
-		if event == 3 do t.held[key] = false
-		else {
-			t.held[key] = true
-			if event != 2 do t.tapped[key] = true
-		}
-	} else if event != 3 && event != 2 {
+	if key, ok := game_key(code); ok {
+		t.held[key] = event != 3
+		if event < 2 do t.tapped[key] = true
+	} else if event < 2 {
 		if code == 'c' && mods & 4 != 0 do t.quit = true
 		append(&t.pressed, rune(code))
 	}
+}
+
+// Up to three fields, each with up to three parts.
+csi_numbers :: proc(params: []u8) -> (p: [3][3]int) {
+	f, s := 0, 0
+	for ch in params {
+		switch {
+		case ch == ';': f += 1; s = 0
+		case ch == ':': s += 1
+		case ch >= '0' && ch <= '9' && f < 3 && s < 3: p[f][s] = p[f][s] * 10 + int(ch - '0')
+		}
+	}
+	return
 }
 
 ARROWS := [4]int{'w', 's', 'd', 'a'} // up, down, right, left
