@@ -165,5 +165,5 @@ slide_from_behind :: proc(g: ^Game, y: f32) {
 	g.ball.pos, g.ball.dest, g.ball.z, g.ball.speed = {300, y - 5}, {300, y - 5}, 0, 0
 	g.owner, g.teams[0].controlled = 8, 8
 	p.pos, p.state = {300, y + 14}, .Normal
-	start_slide(g, 13, 0)
+	lunge(g, 13, .Slide, 0)
 }

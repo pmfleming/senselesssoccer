@@ -23,7 +23,8 @@ in_own_box :: proc(g: ^Game, team: int, at: [2]f32) -> bool {
 // A slide that meets the man. He goes down either way. The original calls it
 // when the two face within one step of each other [S]; here also from the side
 // and when it went through him, so only a fair block from the front is let go.
-bring_down :: proc(g: ^Game, tackler, victim: int, through: bool) {
+bring_down :: proc(g: ^Game, tackler: int, through: bool) {
+	victim := g.owner
 	t, v := &g.players[tackler], &g.players[victim]
 	v.state, v.timer = .Down, 50 // [S]
 	g.owner = -1
@@ -33,8 +34,9 @@ bring_down :: proc(g: ^Game, tackler, victim: int, through: bool) {
 
 // True when a slide would go through the man to reach the ball.
 man_first :: proc(g: ^Game, tackler: int) -> bool {
-	if g.owner < 0 || g.players[g.owner].team == g.players[tackler].team || g.players[g.owner].slot == 0 do return false
-	p, o := &g.players[tackler], &g.players[g.owner]
+	p := &g.players[tackler]
+	if !theirs(g, p.team) do return false
+	o := &g.players[g.owner]
 	d := DIRS[p.facing]
 	to_man, to_ball := linalg.dot(o.pos - p.pos, d), linalg.dot(g.ball.pos - p.pos, d)
 	return to_man > 0 && to_man < to_ball - 2 && abs(linalg.cross(d, o.pos - p.pos)) < 5
@@ -89,15 +91,4 @@ clear_box :: proc(g: ^Game, team: int) {
 		if i == g.taker || p.state == .Off do continue
 		if abs(p.dest.y - line) < 116 do p.dest.y = line + side * (112 + f32(p.slot % 3) * 9)
 	}
-}
-
-// The keeper guesses as the penalty is struck: left, right or stay.
-penalty_dive :: proc(g: ^Game, p: ^Player) {
-	g.penalty = false
-	side := f32(rnd(g, 3) - 1)
-	if side == 0 do return
-	p.state, p.timer, p.won = .Dive, 75, true
-	p.vel = {side * 3, 0}
-	p.z = 3
-	p.facing = 2 if side > 0 else 6
 }
