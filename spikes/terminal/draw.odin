@@ -109,7 +109,8 @@ cast_shadow :: proc(f: ^Frame, x, y: int) {
 	rect(f, x + 5, y + 2, x + 7, y + 2, .Shadow)
 }
 
-draw_player :: proc(f: ^Frame, g: ^Game, p: ^Player, index: int) {
+draw_player :: proc(f: ^Frame, g: ^Game, p: ^Player) {
+	index := p.team * 11 + p.slot
 	x, y, z := int(math.round(p.pos.x)), int(math.round(p.pos.y)), int(p.z)
 	if p.state == .Off do return
 	if g.phase == .Restart && g.card != .None && g.card_for == index { // held up over his head
@@ -237,14 +238,15 @@ draw_goal_bottom :: proc(f: ^Frame) {
 	mesh(f, 370, 771, 386, 784, .Shadow)
 }
 
-draw_ground :: proc(f: ^Frame, g: ^Game) {
+draw_grass :: proc(f: ^Frame) {
 	for sy in 0 ..< f.h {
 		row := &grass_tile[(sy + f.oy + 6400) & 63]
 		dst := f.px[sy * f.w:][:f.w]
 		for &c, sx in dst do c = row[(sx + f.ox + 6400) & 63]
 	}
-	x0, x1, y0, y1 := int(X0), int(X1), int(Y0), int(Y1)
+}
 
+draw_surroundings :: proc(f: ^Frame, g: ^Game) {
 	draw_stand(f, g, -400, STAND_END)
 	rect(f, -4000, STAND_END + 1, 4000, STAND_END + 1, .White)
 	rect(f, -4000, STAND_END + 2, 4000, STAND_END + 5, .Grey); rect(f, -4000, STAND_END + 6, 4000, STAND_END + 6, .Black)
@@ -253,13 +255,14 @@ draw_ground :: proc(f: ^Frame, g: ^Game) {
 	rect(f, -4000, 827, 4000, 827, .White)
 	rect(f, -4000, 828, 4000, 831, .Grey); rect(f, -4000, 832, 4000, 832, .Black)
 	draw_stand(f, g, 833, 1300)
-	for sx in ([6]int{120, 128, 322, 330, 520, 528}) {
-		for base in ([2]int{70, 812}) {
-			cast_shadow(f, sx + 3, base + 11)
-			for r, j in STEWARD do for ch, i in r do if ch == 'x' do plot(f, sx + i, base + j, .Black)
-		}
+	for x in ([6]int{120, 128, 322, 330, 520, 528}) do for y in ([2]int{70, 812}) {
+		cast_shadow(f, x + 3, y + 11)
+		for r, j in STEWARD do for ch, i in r do if ch == 'x' do plot(f, x + i, y + j, .Black)
 	}
+}
 
+draw_markings :: proc(f: ^Frame) {
+	x0, x1, y0, y1 := int(X0), int(X1), int(Y0), int(Y1)
 	box(f, x0, y0, x1, y1)
 	rect(f, x0, int(CY), x1, int(CY), .White)
 	arc(f, CX, CY, 57, nil)
@@ -267,47 +270,51 @@ draw_ground :: proc(f: ^Frame, g: ^Game) {
 	box(f, 273, y0, 398, 158); box(f, 273, 740, 398, y1)
 	arc(f, CX, 187, 57, proc(x, y: int) -> bool { return y > 216 })
 	arc(f, CX, 711, 57, proc(x, y: int) -> bool { return y < 682 })
-	for c in ([3][2]int{{336, 187}, {336, 449}, {336, 711}}) {
-		rect(f, c.x - 1, c.y, c.x + 1, c.y, .White); rect(f, c.x, c.y - 1, c.x, c.y + 1, .White)
+	for y in ([3]int{187, 449, 711}) {
+		rect(f, 335, y, 337, y, .White); rect(f, 336, y - 1, 336, y + 1, .White)
 	}
-	for cx in ([2]int{x0, x1}) do for cy in ([2]int{y0, y1}) {
-		arc(f, f32(cx), f32(cy), 6, proc(x, y: int) -> bool { return x >= 81 && x <= 590 && y >= 129 && y <= 769 })
-		cast_shadow(f, cx, cy)
-		rect(f, cx, cy - 12, cx, cy, .Black); rect(f, cx + 1, cy - 12, cx + 5, cy - 9, .Red)
+	for x in ([2]int{x0, x1}) do for y in ([2]int{y0, y1}) { // corner flags
+		arc(f, f32(x), f32(y), 6, proc(x, y: int) -> bool { return x >= 81 && x <= 590 && y >= 129 && y <= 769 })
+		cast_shadow(f, x, y)
+		rect(f, x, y - 12, x, y, .Black); rect(f, x + 1, y - 12, x + 5, y - 9, .Red)
 	}
+}
+
+// The ball and the players, from the far side to the near one.
+draw_play :: proc(f: ^Frame, g: ^Game) {
+	b := &g.ball
+	x, y := int(math.round(b.pos.x)), int(math.round(b.pos.y))
+	sx, sy := x + int(b.z / 2) + 1, y + int(b.z / 4) + 1 // [S]
+	rect(f, sx, sy - 1, sx + 1, sy + 1, .Shadow); rect(f, sx - 1, sy, sx + 2, sy, .Shadow)
+
+	order: [22]^Player
+	for &p, i in g.players do order[i] = &p
+	slice.sort_by(order[:], proc(a, b: ^Player) -> bool { return a.pos.y < b.pos.y })
+	behind := 0
+	for behind < 22 && order[behind].pos.y <= b.pos.y do behind += 1
+	for p in order[:behind] do draw_player(f, g, p)
+	draw_ball(f, b, x, y)
+	for p in order[behind:] do draw_player(f, g, p)
+}
+
+draw_number :: proc(f: ^Frame, p: ^Player) {
+	n := fmt.tprint(data(p).number)
+	draw_text(f, int(p.pos.x) - (len(n) * 4 - 1) / 2, int(p.pos.y - p.z) - 19, n, .White)
 }
 
 draw_game :: proc(f: ^Frame, g: ^Game, human: int) {
 	if grass_tile[0][0] == .Black { build_grass(); build_font() }
-	f.ox = (WORLD_W - f.w) / 2 if f.w >= WORLD_W else clamp(int(math.round(g.cam.x)) - f.w / 2, 0, WORLD_W - f.w)
-	f.oy = (WORLD_H - f.h) / 2 if f.h >= WORLD_H else clamp(int(math.round(g.cam.y)) - f.h / 2, 0, WORLD_H - f.h)
-	draw_ground(f, g)
+	f.ox = view_start(g.cam.x, f.w, WORLD_W)
+	f.oy = view_start(g.cam.y, f.h, WORLD_H)
+	draw_grass(f)
+	draw_surroundings(f, g)
+	draw_markings(f)
 	draw_goal_top(f)
-
-	b := &g.ball
-	bx, by := int(math.round(b.pos.x)), int(math.round(b.pos.y))
-	sx, sy := bx + int(b.z / 2) + 1, by + int(b.z / 4) + 1 // [S]
-	rect(f, sx, sy - 1, sx + 1, sy - 1, .Shadow); rect(f, sx - 1, sy, sx + 2, sy, .Shadow); rect(f, sx, sy + 1, sx + 1, sy + 1, .Shadow)
-
-	order: [22]int
-	for i in 0 ..< 22 do order[i] = i
-	context.user_ptr = g
-	slice.sort_by(order[:], proc(a, b: int) -> bool {
-		g := (^Game)(context.user_ptr)
-		return g.players[a].pos.y < g.players[b].pos.y
-	})
-	ball_done := false
-	for i in order {
-		p := &g.players[i]
-		if !ball_done && p.pos.y > b.pos.y { draw_ball(f, b, bx, by); ball_done = true }
-		draw_player(f, g, p, i)
-	}
-	if !ball_done do draw_ball(f, b, bx, by)
-	for &t, i in g.teams {
-		if human >= 0 && i != human do continue // only yours carries a number
-		p := &g.players[t.controlled]
-		n := fmt.tprint(data(p).number)
-		draw_text(f, int(p.pos.x) - (len(n) * 4 - 1) / 2, int(p.pos.y - p.z) - 19, n, .White)
-	}
+	draw_play(f, g)
+	for t, i in g.teams do if human < 0 || i == human do draw_number(f, &g.players[t.controlled]) // only yours, if you play
 	draw_goal_bottom(f)
+}
+
+view_start :: proc(centre: f32, size, world: int) -> int {
+	return (world - size) / 2 if size >= world else clamp(int(math.round(centre)) - size / 2, 0, world - size)
 }
