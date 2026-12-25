@@ -25,7 +25,8 @@ Encoder :: struct {
 	full: bool, // repaint everything
 	rgb:  []u8,
 	shm:  bool,
-	seq:  int,
+	seq:  int, // last picture handed over
+	took: int, // last picture the terminal has taken (and deleted)
 }
 
 // Best two colours for up to eight pixels.
@@ -103,6 +104,17 @@ encode_cells :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, cols, rows, to
 		}
 	}
 	e.full = false
+}
+
+// Pictures wait in shared memory until the terminal takes them. Two may wait;
+// after that frames are dropped, so a stalled terminal costs nothing.
+picture_due :: proc(e: ^Encoder) -> bool {
+	for e.took < e.seq {
+		fd := posix.shm_open(shm_name(e.took + 1), {}, {})
+		if fd >= 0 { posix.close(fd); break }
+		e.took += 1
+	}
+	return e.seq - e.took < 2
 }
 
 encode_kitty :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, p: Picture) {

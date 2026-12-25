@@ -6,6 +6,7 @@ import "core:fmt"
 import "core:strings"
 import "core:sys/linux"
 import "core:sys/posix"
+import "core:time"
 
 // Terminal layer: raw tty, kitty keyboard protocol (real key-up events),
 // synchronised output, non-blocking writes so a slow terminal drops frames
@@ -78,11 +79,13 @@ term_open :: proc(t: ^Term) -> bool {
 	strings.write_string(&t.out, "\e[c")
 	for _ in 0 ..< 100 {
 		term_flush(t)
-		term_wait(t, 10)
+		term_wait(t, 10 * time.Millisecond)
 		term_read(t)
 		if t.da_seen do break
 	}
-	posix.shm_unlink(probe) // already gone if the terminal took it
+	// A terminal that takes a picture also deletes it; one that does not would
+	// fill the memory, so it gets characters.
+	if posix.shm_unlink(probe) == .OK do t.img_ok = false
 	return true
 }
 
@@ -92,7 +95,7 @@ term_close :: proc(t: ^Term) {
 	strings.write_string(&t.out, "\e[?2026l\e_Ga=d,d=A,q=2\e\\\e[<u\e[?1004l\e[?7h\e[0m\e[?25h\e[?1049l")
 	for _ in 0 ..< 50 {
 		if term_flush(t) do break
-		term_wait(t, 10)
+		term_wait(t, 10 * time.Millisecond)
 	}
 	if posix.tcsetattr(t.fd, .TCSAFLUSH, &t.saved) != .OK do fmt.eprintln("Could not restore the terminal; type: reset")
 	posix.close(t.fd)
@@ -124,10 +127,13 @@ term_flush :: proc(t: ^Term) -> bool {
 	return true
 }
 
-term_wait :: proc(t: ^Term, ms: int) {
-	p := posix.pollfd{fd = t.fd, events = {.IN}}
-	if t.sent < len(t.out.buf) do p.events += {.OUT}
-	posix.poll(&p, 1, c.int(max(ms, 0)))
+// ppoll, because poll rounds to whole milliseconds and frames come out uneven.
+term_wait :: proc(t: ^Term, d: time.Duration) {
+	p := [1]linux.Poll_Fd{{fd = linux.Fd(t.fd), events = {.IN}}}
+	if t.sent < len(t.out.buf) do p[0].events += {.OUT}
+	ns := uint(max(d, 0))
+	limit := linux.Time_Spec{ns / 1e9, ns % 1e9}
+	linux.ppoll(p[:], &limit, nil)
 }
 
 term_read :: proc(t: ^Term) {

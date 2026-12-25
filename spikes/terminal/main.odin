@@ -1,7 +1,6 @@
 package main
 
 import "core:fmt"
-import "core:math"
 import "core:os"
 import "core:slice"
 import "core:strconv"
@@ -124,9 +123,9 @@ play :: proc(o: Options) {
 		step := time.Second / time.Duration(speed)
 		if o.bench == "" {
 			for {
-				left := time.duration_milliseconds(time.tick_diff(time.tick_now(), next))
+				left := time.tick_diff(time.tick_now(), next)
 				if left <= 0 do break
-				term_wait(t, int(math.ceil(left)))
+				term_wait(t, left)
 				term_read(t)
 				term_flush(t)
 			}
@@ -173,6 +172,7 @@ play :: proc(o: Options) {
 		}
 
 		if t.sent < len(t.out.buf) && !term_flush(t) { dropped += 1; continue } // terminal is behind
+		if enc.mode == .Kitty && enc.shm && !picture_due(&enc) { dropped += 1; continue }
 		start := time.tick_now()
 		if term_size(t) { enc.full = true; strings.write_string(&t.out, "\e[0;48;2;0;0;0m\e[2J") }
 		if now := place_picture(t, enc.mode, wide); now != pic {
@@ -196,7 +196,7 @@ play :: proc(o: Options) {
 
 		if o.bench != "" { // wait until the terminal has consumed the frame
 			for t.acks < drawn && time.tick_since(start) < 5 * time.Second {
-				term_wait(t, 5)
+				term_wait(t, 5 * time.Millisecond)
 				term_flush(t)
 				term_read(t)
 			}
@@ -211,7 +211,7 @@ play :: proc(o: Options) {
 		free_all(context.temp_allocator)
 	}
 	term_close(t)
-	for i in max(enc.seq - 8, 1) ..= enc.seq do posix.shm_unlink(shm_name(i)) // any the terminal never took
+	for i in enc.took + 1 ..= enc.seq do posix.shm_unlink(shm_name(i)) // any the terminal never took
 
 	if o.bench != "" {
 		slice.sort(bench_ms[:])
