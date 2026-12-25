@@ -6,7 +6,6 @@ import tf "core:odin/tool-format"
 // Calls visit for each call a procedure makes itself.
 Call_Site :: struct {
 	call:   ^ast.Call_Expr,
-	index:  int, // in the file's tree
 	callee: ^tf.Entity, // nil when unknown
 	target: ^Procedure, // nil when it is not one of the project's procedures
 }
@@ -17,7 +16,7 @@ calls_in_range :: proc(p: ^Project, file: ^Source_File, start, end, owner: int) 
 		if file.tree[i].owner != owner do continue
 		call, is_call := file.tree[i].node.derived.(^ast.Call_Expr)
 		if !is_call do continue
-		site := Call_Site{call = call, index = i, callee = callee_entity(file, call)}
+		site := Call_Site{call = call, callee = callee_entity(file, call)}
 		if key, ok := entity_key(file, site.callee); ok do site.target = p.proc_by_decl[key]
 		append(&sites, site)
 	}
