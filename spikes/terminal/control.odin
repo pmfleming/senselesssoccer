@@ -85,29 +85,33 @@ steer :: proc(c: ^Player, dir: int) {
 
 pick_controlled :: proc(g: ^Game, team: int, fire: bool) {
 	t := &g.teams[team]
-	b := &g.ball
-	if t.switch_lock > 0 do t.switch_lock -= 1
+	t.switch_lock = max(t.switch_lock - 1, 0)
 	if g.owner >= 0 && g.players[g.owner].team == team {
 		t.controlled = g.owner
 		return
 	}
-	if b.by_team == team && b.kind != .None && t.receiver < 0 do return // still steering my kick
-	if cur := &g.players[t.controlled]; cur.state == .Normal && cur.slot != 0 {
-		d := dist2(cur.pos, b.pos)
-		// Never swap players under a pressed button: the tackle is his.
-		if fire && d <= 2450 || t.switch_lock > 0 || reading(g, team) do return
-		// While they dribble the same man stays on it, unless he is out of it [S].
-		if g.owner >= 0 && d <= 3200 do return
-	}
+	if stays_in_control(g, team, fire) do return
 	best, bd := t.controlled, f32(1e9)
-	for i in team * 11 + 1 ..< team * 11 + 11 {
-		p := &g.players[i]
+	for &p, j in g.players[team * 11 + 1:][:10] {
+		i := team * 11 + 1 + j
 		if p.state != .Normal || i == t.receiver do continue
-		d := dist2(p.pos, intercept(g, p))
+		d := dist2(p.pos, intercept(g, &p))
 		if i == t.controlled do d *= 0.6 // hysteresis
 		if d < bd { best, bd = i, d }
 	}
 	if best != t.controlled do t.controlled, t.switch_lock = best, 12
+}
+
+stays_in_control :: proc(g: ^Game, team: int, fire: bool) -> bool {
+	t, b := &g.teams[team], &g.ball
+	if b.by_team == team && b.kind != .None && t.receiver < 0 do return true // still steering my kick
+	p := &g.players[t.controlled]
+	if p.state != .Normal || p.slot == 0 do return false
+	d := dist2(p.pos, b.pos)
+	// Never swap players under a pressed button: the tackle is his.
+	if fire && d <= 2450 || t.switch_lock > 0 || reading(g, team) do return true
+	// While they dribble the same man stays on it, unless he is out of it [S].
+	return g.owner >= 0 && d <= 3200
 }
 
 // Formation: one player re-thinks per turn [S], so the block glides. The man a
