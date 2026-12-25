@@ -52,7 +52,7 @@ go_for_shot :: proc(g: ^Game, p: ^Player, skill: int) -> bool {
 	dx := x - p.pos.x
 	if abs(dx) > 7 && t < 13 && abs(dx) < 24 /* [S] save distance */ {
 		p.state, p.timer = .Dive, 75 // [S]
-		p.won = rnd(g, 16) < skill + 8 // a full-stretch dive can fall short
+		p.won = rnd(g, 16) < skill + 10 // a full-stretch dive can fall short
 		p.vel = {clamp(dx / max(t, 1) * 1.1, -KEEPER_DIVE[skill], KEEPER_DIVE[skill]), 0}
 		p.z = clamp(b.z, 0, 9)
 		p.facing = 2 if dx > 0 else 6

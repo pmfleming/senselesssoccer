@@ -145,7 +145,9 @@ aftertouch :: proc(b: ^Ball, dir: int) {
 		if b.kind == .Kick && !forward {
 			scale: f32 = 0.875 if b.kick_dir % 2 == 1 else 0.75 if b.kick_dir % 4 == 0 else 1
 			b.speed = (2688 if back else 2560) * scale
-			b.vz = 2.0 if back else 1.375
+			// The original lifts it unless the stick is held forward, which sends
+			// a shot from the edge of the box over the bar; here only back does.
+			if back do b.vz = 2.0
 		} else if b.kind == .Pass && rel >= 0 && !forward {
 			b.speed *= 1.125
 		}
