@@ -4,6 +4,7 @@ import "../lens"
 import "core:fmt"
 import "core:mem/virtual"
 import "core:os"
+import "core:strings"
 import "core:testing"
 import "core:time"
 
@@ -53,6 +54,11 @@ hotspots_need_history :: proc(t: ^testing.T) {
 	testing.expect_value(t, hotspots[0].procedure, "busy")
 	testing.expect_value(t, hotspots[0].commits, 12)
 	testing.expect_value(t, hotspots[1].commits, 1)
+
+	root, checkout_problem := lens.checkout_revision(&runner, dir, "HEAD~3")
+	testing.expect_value(t, checkout_problem, "")
+	old, readable := lens.read_text(fmt.aprintf("%s/busy.odin", root))
+	testing.expect(t, readable && strings.has_suffix(old, "// 8\n"))
 }
 
 @(test)

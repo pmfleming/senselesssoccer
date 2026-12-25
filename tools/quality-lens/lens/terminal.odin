@@ -163,6 +163,25 @@ print_tests :: proc(m: ^Measurements) {
 	if whole > 0 do fmt.printfln("  %d runs test everything at once, so what each of their checks adds is not known", whole)
 }
 
+print_comparison :: proc(c: ^Comparison) {
+	fmt.printfln("oqlens compare: %s -> %s", c.before, c.after)
+	for caution in c.cautions do fmt.printfln("  Caution: %s", caution)
+	for a in c.aims {
+		fmt.printfln("\n== %s: %s", a.title, strings.to_upper(a.direction))
+		for caution in a.cautions do fmt.printfln("  Caution: %s", caution)
+		for metric in a.metrics {
+			before, after := number(metric.before), number(metric.after)
+			if metric.direction == "unknown" do before, after = "?", "?"
+			fmt.printfln("  %-7s %10s -> %-10s %s", metric.direction, before, after, metric.label)
+		}
+		if len(a.moved) > 0 do fmt.println("  What moved")
+		for text, i in a.moved {
+			if cut(i, 10, len(a.moved)) do break
+			fmt.printfln("    %s", text)
+		}
+	}
+}
+
 @(private = "file")
 print_findings :: proc(report: ^Report, all: bool) {
 	hidden := make(map[string]int)

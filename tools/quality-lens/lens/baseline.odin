@@ -28,11 +28,18 @@ Baseline_Result :: struct {
 }
 
 load_baseline :: proc(path: string) -> (baseline: Baseline, problem: string) {
-	text, ok := read_text(path)
-	if !ok do return baseline, fmt.aprintf("cannot read the baseline %s; create it with `oqlens baseline`", path)
-	if err := json.unmarshal_string(text, &baseline); err != nil do return baseline, fmt.aprintf("%s is not a baseline: %v", path, err)
-	if baseline.schema != BASELINE_SCHEMA do return baseline, fmt.aprintf("%s has schema %q, expected %q", path, baseline.schema, BASELINE_SCHEMA)
+	if !os.is_file(path) do return baseline, fmt.aprintf("cannot read the baseline %s; create it with `oqlens baseline`", path)
+	problem = read_json(path, &baseline, &baseline.schema, BASELINE_SCHEMA)
 	return
+}
+
+// Reads one of this tool's own files into `value`, whose field `found` names its format.
+read_json :: proc(path: string, value: ^$T, found: ^string, schema: string) -> (problem: string) {
+	text, ok := read_text(path)
+	if !ok do return fmt.aprintf("cannot read %s", path)
+	if err := json.unmarshal_string(text, value); err != nil do return fmt.aprintf("cannot decode %s: %v", path, err)
+	if found^ != schema do return fmt.aprintf("%s has schema %q, expected %q", path, found^, schema)
+	return ""
 }
 
 apply_baseline :: proc(baseline: Baseline, findings: []Finding) -> (accepted, stale: int) {

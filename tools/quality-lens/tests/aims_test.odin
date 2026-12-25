@@ -88,3 +88,52 @@ reuse_follows_the_rust_formulas :: proc(t: ^testing.T) {
 	testing.expect_value(t, lens.measure_reuse(7, 14, false), lens.Reuse{100 - 2 * 3 - 2 * 0.75, 100})
 	testing.expect_value(t, lens.measure_reuse(9, 3, true), lens.Reuse{97, 30})
 }
+
+@(private = "file")
+report_of :: proc(procedures: []lens.Procedure_Measurement, volume: lens.Volume_Report, covered, units: int) -> (report: lens.Report) {
+	m := &report.measurements
+	m.procedures, m.volume, m.usage.known = procedures, volume, true
+	m.coverage = {status = "complete", unit = "statement", covered = covered, units = units}
+	project := lens.Project{config = lens.default_config()}
+	m.aims = lens.summarise_aims(&project, m)
+	return
+}
+
+@(test)
+comparison_sees_through_cheap_gains :: proc(t: ^testing.T) {
+	arena: Arena
+	context.allocator = virtual.arena_allocator(&arena)
+	defer virtual.arena_destroy(&arena)
+	Row :: lens.Procedure_Measurement
+	directions :: proc(before, after: ^lens.Report) -> (directions: [4]string, cautions: [4]int) {
+		comparison := lens.compare_reports(before, after, "a", "b")
+		for aim, i in comparison.aims do directions[i], cautions[i] = aim.direction, len(aim.cautions)
+		return
+	}
+	whole := Row{file = "a.odin", procedure = "work", class = "project", cyclomatic = 21, cognitive = 24, effort = 90_000}
+	before := report_of({whole}, {project = {code = 100, tokens = 900}, test = {code = 40, tokens = 300}}, 80, 100)
+
+	// Cut in two, laid out on fewer lines, and half the tests deleted.
+	first, second := whole, whole
+	first.cyclomatic, first.cognitive, first.effort = 11, 10, 30_000
+	second.procedure, second.cyclomatic, second.cognitive, second.effort = "rest", 11, 9, 30_000
+	gamed := report_of({first, second}, {project = {code = 70, tokens = 910}, test = {code = 20, tokens = 150}}, 60, 100)
+	got, cautions := directions(&before, &gamed)
+	testing.expect_value(t, got, [4]string{"mixed", "same", "mixed", "mixed"})
+	testing.expect_value(t, cautions, [4]int{1, 0, 1, 1})
+
+	// Really simpler, with fewer tests that cover as much.
+	first.cyclomatic, first.cognitive = 8, 6
+	honest := report_of({first}, {project = {code = 70, tokens = 600}, test = {code = 20, tokens = 150}}, 80, 100)
+	got, cautions = directions(&before, &honest)
+	testing.expect_value(t, got, [4]string{"better", "same", "better", "better"})
+	testing.expect_value(t, cautions, [4]int{})
+
+	// Missing evidence is neither good nor bad.
+	honest.measurements.coverage.status = "not_run"
+	project := lens.Project{config = lens.default_config()}
+	honest.measurements.aims = lens.summarise_aims(&project, &honest.measurements)
+	got, cautions = directions(&before, &honest)
+	testing.expect_value(t, got[3], "mixed")
+	testing.expect_value(t, cautions[3], 1)
+}
