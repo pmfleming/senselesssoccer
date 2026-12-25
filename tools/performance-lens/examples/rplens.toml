@@ -1,7 +1,7 @@
 # Compares two builds with the Rust Performance Lens: it launches them in
 # random pairs, and refuses the comparison if their results differ.
 #   rplens --config rplens.toml experiment simulation --baseline before --candidate after
-# Place this in the game's directory, with both builds as build/before and
+# Place this at the top of the repository, with both builds as build/before and
 # build/after, and oplens on the PATH.
 schema_version = 1
 project_name = "senselesssoccer"
@@ -9,7 +9,7 @@ project_root = "."
 output_dir = "build/rplens"
 
 [scenarios.simulation]
-command = ["oplens", "bridge", "--config", "../odin-performance-lens/examples/senselesssoccer.json5", "--scenario", "simulation", "--exe", "build/{variant}"]
+command = ["oplens", "bridge", "--config", "tools/performance-lens/examples/senselesssoccer.json5", "--scenario", "simulation", "--exe", "build/{variant}"]
 launches = 12
 warmups = 1
 work_unit = "launch"
@@ -23,7 +23,7 @@ hypothesis = "The same match, computed in less time."
 [scenarios.simulation.variants.after]
 
 [scenarios.octant]
-command = ["oplens", "bridge", "--config", "../odin-performance-lens/examples/senselesssoccer.json5", "--scenario", "flood_octant", "--exe", "build/{variant}"]
+command = ["oplens", "bridge", "--config", "tools/performance-lens/examples/senselesssoccer.json5", "--scenario", "flood_octant", "--exe", "build/{variant}"]
 launches = 12
 warmups = 1
 work_unit = "launch"

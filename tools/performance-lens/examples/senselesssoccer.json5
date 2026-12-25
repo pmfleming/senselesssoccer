@@ -1,18 +1,18 @@
 // Speed review for senselesssoccer's terminal version. JSON5, so comments are
 // allowed. Paths are relative to `root`, which is relative to this file.
 //
-// Build the measured program first, from the game's directory:
+// Build the measured program first, from the top of the repository:
 //   odin build spikes/terminal -o:speed -define:OPLENS=true \
-//     -collection:lens=../odin-performance-lens -out:build/terminal-lens
+//     -collection:lens=tools/performance-lens -out:build/terminal-lens
 {
 	schema: 1,
 	project: "senselesssoccer",
-	root: "../../senselesssoccer",
+	root: "../../..",
 	output: "build/oplens",
 
 	// Opens an invisible Ghostty; see that script. Without these programs the
 	// scenarios that need a real terminal are reported as not run.
-	terminal: ["../odin-performance-lens/tools/headless-terminal.sh"],
+	terminal: ["tools/performance-lens/tools/headless-terminal.sh"],
 	terminal_needs: ["cage", "ghostty"],
 
 	// One step of the original's 50 Hz simulation.

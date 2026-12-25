@@ -1,8 +1,8 @@
-// For the game beside this project. It writes nothing into the game: the
-// report and the baseline land in this project's build directory.
+// For the game in this repository. It writes nothing into the game: the
+// report and the baseline land in the build directory of this tool.
 {
 	version: 1,
-	project_root: "../../senselesssoccer",
+	project_root: "../../..",
 	output_dir: "../build/senselesssoccer",
 	exclude: ["research/**"],
 	packages: ["spikes/terminal"],
