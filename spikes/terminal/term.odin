@@ -35,14 +35,11 @@ Term :: struct {
 
 stop_requested: bool
 
-term_size :: proc(t: ^Term) -> (changed: bool) {
+term_size :: proc(t: ^Term) {
 	ws: struct { row, col, xp, yp: u16 }
 	linux.ioctl(linux.Fd(t.fd), linux.TIOCGWINSZ, uintptr(&ws))
-	c, r := max(int(ws.col), 20), max(int(ws.row), 8)
-	changed = c != t.cols || r != t.rows
-	t.cols, t.rows = c, r
-	t.cw, t.ch = int(ws.xp) / c, int(ws.yp) / r
-	return
+	t.cols, t.rows = max(int(ws.col), 20), max(int(ws.row), 8)
+	t.cw, t.ch = int(ws.xp) / t.cols, int(ws.yp) / t.rows
 }
 
 term_open :: proc(t: ^Term) -> bool {
@@ -222,9 +219,9 @@ handle_csi :: proc(t: ^Term, params: []u8, final: u8) {
 }
 
 // Stick direction 0..7 clockwise from up, or -1.
-stick :: proc(t: ^Term) -> int {
-	x := int(t.held[.Right]) - int(t.held[.Left])
-	y := int(t.held[.Down]) - int(t.held[.Up])
+stick :: proc(k: [Key]bool) -> int {
+	x := int(k[.Right]) - int(k[.Left])
+	y := int(k[.Down]) - int(k[.Up])
 	table := [3][3]int{{7, 0, 1}, {6, -1, 2}, {5, 4, 3}}
 	return table[y + 1][x + 1]
 }

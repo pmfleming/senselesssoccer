@@ -1,6 +1,7 @@
 package main
 
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:slice"
 import "core:strconv"
@@ -89,6 +90,27 @@ hud :: proc(b: ^strings.Builder, t: ^Term, g: ^Game, human: int, paused: bool, s
 	strings.write_string(b, "\e[0m")
 }
 
+// Everything one sitting needs.
+Session :: struct {
+	t:          ^Term,
+	g:          ^Game,
+	o:          Options,
+	enc:        Encoder,
+	frame:      Frame,
+	pic:        Picture,
+	human:      int, // team played by a person, or -1
+	paused:     bool,
+	show_stats: bool,
+	speed_note: int, // steps the speed stays on show
+	stats:      string,
+	stats_buf:  [256]u8,
+	stat_at:    time.Tick,
+	drawn, dropped, bytes: int, // since stat_at
+	work:       time.Duration,
+}
+
+CLEAR :: "\e[0;48;2;0;0;0m\e[2J"
+
 play :: proc(o: Options) {
 	t := new(Term)
 	if !term_open(t) { fmt.eprintln("No terminal: run this inside one."); os.exit(1) }
@@ -97,126 +119,136 @@ play :: proc(o: Options) {
 		fmt.eprintln("This terminal does not report key releases (kitty keyboard protocol), so held WASD\ncannot work. Try Ghostty, kitty, foot or WezTerm, and run outside tmux.")
 		os.exit(1)
 	}
-	g := new(Game)
-	game_init(g, o.seed, o.minutes)
-	enc := Encoder{mode = o.mode, full = true, shm = t.img_ok && !o.no_shm}
-	if !o.mode_set && enc.shm do enc.mode = .Kitty // closest to the original
-	frame: Frame
-	human := -1 if o.demo || o.bench != "" else 0
-	paused, show_stats, wide := false, false, o.wide
-	pic: Picture
-	speed := o.speed
-	speed_note := 0
+	s := new(Session)
+	s.t, s.g, s.o = t, new(Game), o
+	s.human = -1 if o.demo || o.bench != "" else 0
+	s.enc = {mode = o.mode, full = true, shm = t.img_ok && !o.no_shm}
+	if !o.mode_set && s.enc.shm do s.enc.mode = .Kitty // closest to the original
+	s.stat_at = time.tick_now()
+	game_init(s.g, o.seed, o.minutes)
+	result := ""
+	if o.bench != "" do result = bench(s)
+	else do run_loop(s)
+	term_close(t)
+	for i in s.enc.took + 1 ..= s.enc.seq do posix.shm_unlink(shm_name(i)) // any the terminal never took
+	if o.bench != "" do _ = os.write_entire_file(o.bench, transmute([]u8)result)
+}
+
+run_loop :: proc(s: ^Session) {
 	next := time.tick_now()
-	stat_at := next
-	drawn, dropped, bytes, late := 0, 0, 0, 0
-	stats := ""
-	stats_buf: [256]u8
-	work: time.Duration
-	bench_ms: [dynamic]f64
-	bench_bytes := 0
-	bench_end := 500
-
-	for !t.quit && !stop_requested {
-		step := time.Second / time.Duration(speed)
-		if o.bench == "" {
-			for {
-				left := time.tick_diff(time.tick_now(), next)
-				if left <= 0 do break
-				term_wait(t, left)
-				term_read(t)
-				term_flush(t)
-			}
-			next = time.tick_add(next, step)
-			if time.tick_diff(next, time.tick_now()) > 5 * step { next = time.tick_now(); late += 1 } // suspended
+	for !s.t.quit && !stop_requested {
+		next = wait_until(s.t, next, time.Second / time.Duration(s.o.speed))
+		handle_keys(s)
+		if !s.paused do step(s)
+		// Drop the frame if the terminal is behind.
+		if s.t.sent < len(s.t.out.buf) && !term_flush(s.t) || s.enc.mode == .Kitty && s.enc.shm && !picture_due(&s.enc) {
+			s.dropped += 1
+			continue
 		}
-		for r in t.pressed {
-			switch r {
-			case 'q': t.quit = true
-			case 'p': paused = !paused
-			case '-': speed = max(speed - 5, 40); speed_note = speed * 2
-			case '=', '+': speed = min(speed + 5, 100); speed_note = speed * 2
-			case 'r':
-				enc.mode = Mode((int(enc.mode) + 1) % len(Mode))
-				enc.full = true
-				strings.write_string(&t.out, "\e_Ga=d,d=A,q=2\e\\\e[0;48;2;0;0;0m\e[2J")
-			case 'c': human = -1 if human == 0 else 0
-			case 'v': wide = !wide
-			case 'f': show_stats = !show_stats; stats = ""
-			case 'n': if g.phase == .Full_Time do game_init(g, g.rng, o.minutes)
-			}
-		}
-		clear(&t.pressed)
-		if speed_note > 0 {
-			speed_note -= 1
-			stats = "" if speed_note == 0 else fmt.bprintf(stats_buf[:], "Speed %d (the PAL Amiga is 50)", speed)
-		}
-
-		if !paused {
-			g.teams[0].cpu = human != 0
-			g.teams[1].cpu = true
-			in_ := Input{stick(t), t.held[.Fire]}
-			if g.tick & 1 == 1 { // Liverpool's turn is the coming (even) tick
-				in_.fire |= t.tapped[.Fire]
-				if in_.dir < 0 { // a flick shorter than one 40 ms turn still counts
-					saved := t.held
-					for k in Key do t.held[k] |= t.tapped[k]
-					in_.dir = stick(t)
-					t.held = saved
-				}
-				t.tapped = {}
-			}
-			game_step(g, {in_, {-1, false}})
-		}
-
-		if t.sent < len(t.out.buf) && !term_flush(t) { dropped += 1; continue } // terminal is behind
-		if enc.mode == .Kitty && enc.shm && !picture_due(&enc) { dropped += 1; continue }
-		start := time.tick_now()
-		if term_size(t) { enc.full = true; strings.write_string(&t.out, "\e[0;48;2;0;0;0m\e[2J") }
-		if now := place_picture(t, enc.mode, wide); now != pic {
-			pic = now
-			enc.full = true
-			strings.write_string(&t.out, "\e[0;48;2;0;0;0m\e[2J")
-		}
-		frame_resize(&frame, pic.w, pic.h)
-		draw_game(&frame, g, human)
-		strings.write_string(&t.out, "\e[?2026h")
-		if enc.mode == .Kitty do encode_kitty(&enc, &t.out, &frame, pic)
-		else do encode_cells(&enc, &t.out, &frame, pic.cols, pic.rows, pic.top, pic.left)
-		hud(&t.out, t, g, human, paused, stats)
-		strings.write_string(&t.out, "\e[?2026l")
-		if o.bench != "" do strings.write_string(&t.out, "\e[5n")
-		size := len(t.out.buf)
-		bytes += size
-		drawn += 1
-		work += time.tick_since(start)
-		term_flush(t)
-
-		if o.bench != "" { // wait until the terminal has consumed the frame
-			for t.acks < drawn && time.tick_since(start) < 5 * time.Second {
-				term_wait(t, 5 * time.Millisecond)
-				term_flush(t)
-				term_read(t)
-			}
-			append(&bench_ms, time.duration_milliseconds(time.tick_since(start)))
-			bench_bytes += size
-			if drawn >= bench_end do break
-		} else if time.tick_since(stat_at) >= time.Second {
-			if show_stats && speed_note == 0 do stats = fmt.bprintf(stats_buf[:], "%s %dx%d px   %d fps   %d dropped   %.0f kB/frame   %.2f ms/frame", enc.mode, pic.w, pic.h, drawn, dropped, f64(bytes) / 1024 / f64(max(drawn, 1)), time.duration_milliseconds(work) / f64(max(drawn, 1)))
-			stat_at = time.tick_now()
-			drawn, dropped, bytes, work = 0, 0, 0, 0
-		}
+		show_frame(s)
+		update_stats(s)
 		free_all(context.temp_allocator)
 	}
-	term_close(t)
-	for i in enc.took + 1 ..= enc.seq do posix.shm_unlink(shm_name(i)) // any the terminal never took
+}
 
-	if o.bench != "" {
-		slice.sort(bench_ms[:])
-		n := len(bench_ms)
-		sum := 0.0
-		for v in bench_ms do sum += v
-		line := fmt.tprintf("%v %dx%d px in %dx%d cells: %d frames, %.0f kB/frame, own work %.2f ms, round trip mean %.2f p50 %.2f p99 %.2f max %.2f ms => %.0f fps\n", enc.mode, frame.w, frame.h, t.cols, t.rows, n, f64(bench_bytes) / 1024 / f64(n), time.duration_milliseconds(work) / f64(n), sum / f64(n), bench_ms[n / 2], bench_ms[n * 99 / 100], bench_ms[n - 1], 1000 * f64(n) / sum)
-		_ = os.write_entire_file(o.bench, transmute([]u8)line)
+// Reads keys until the step is due; returns when the one after is.
+wait_until :: proc(t: ^Term, due: time.Tick, step: time.Duration) -> time.Tick {
+	for {
+		left := time.tick_diff(time.tick_now(), due)
+		if left <= 0 do break
+		term_wait(t, left)
+		term_read(t)
+		term_flush(t)
 	}
+	next := time.tick_add(due, step)
+	late := time.tick_diff(next, time.tick_now()) > 5 * step // suspended: do not race to catch up
+	return time.tick_now() if late else next
+}
+
+handle_keys :: proc(s: ^Session) {
+	for r in s.t.pressed {
+		switch r {
+		case 'q': s.t.quit = true
+		case 'p': s.paused = !s.paused
+		case '-', '=', '+':
+			s.o.speed = clamp(s.o.speed + (-5 if r == '-' else 5), 40, 100)
+			s.speed_note = s.o.speed * 2
+		case 'r':
+			s.enc.mode = Mode((int(s.enc.mode) + 1) % len(Mode))
+			s.pic = {} // place it afresh
+			strings.write_string(&s.t.out, "\e_Ga=d,d=A,q=2\e\\")
+		case 'c': s.human = -1 if s.human == 0 else 0
+		case 'v': s.o.wide = !s.o.wide
+		case 'f': s.show_stats = !s.show_stats; s.stats = ""
+		case 'n': if s.g.phase == .Full_Time do game_init(s.g, s.g.rng, s.o.minutes)
+		}
+	}
+	clear(&s.t.pressed)
+}
+
+step :: proc(s: ^Session) {
+	t, g := s.t, s.g
+	g.teams[0].cpu, g.teams[1].cpu = s.human != 0, true
+	in_ := Input{stick(t.held), t.held[.Fire]}
+	if g.tick & 1 == 1 { // Liverpool's turn is the coming (even) tick
+		in_.fire |= t.tapped[.Fire]
+		// A flick shorter than one 40 ms turn still counts.
+		if in_.dir < 0 do in_.dir = stick(t.tapped)
+		t.tapped = {}
+	}
+	game_step(g, {in_, IDLE})
+}
+
+show_frame :: proc(s: ^Session) {
+	start := time.tick_now()
+	out := &s.t.out
+	term_size(s.t)
+	if pic := place_picture(s.t, s.enc.mode, s.o.wide); pic != s.pic {
+		s.pic, s.enc.full = pic, true
+		strings.write_string(out, CLEAR)
+	}
+	frame_resize(&s.frame, s.pic.w, s.pic.h)
+	draw_game(&s.frame, s.g, s.human)
+	strings.write_string(out, "\e[?2026h")
+	if s.enc.mode == .Kitty do encode_kitty(&s.enc, out, &s.frame, s.pic)
+	else do encode_cells(&s.enc, out, &s.frame, s.pic)
+	hud(out, s.t, s.g, s.human, s.paused, s.stats)
+	strings.write_string(out, "\e[?2026l")
+	if s.o.bench != "" do strings.write_string(out, "\e[5n")
+	s.bytes += len(out.buf)
+	s.drawn += 1
+	s.work += time.tick_since(start)
+	term_flush(s.t)
+}
+
+update_stats :: proc(s: ^Session) {
+	if s.speed_note > 0 {
+		s.speed_note -= 1
+		s.stats = "" if s.speed_note == 0 else fmt.bprintf(s.stats_buf[:], "Speed %d (the PAL Amiga is 50)", s.o.speed)
+		return
+	}
+	if time.tick_since(s.stat_at) < time.Second do return
+	if s.show_stats do s.stats = fmt.bprintf(s.stats_buf[:], "%s %dx%d px   %d fps   %d dropped   %.0f kB/frame   %.2f ms/frame", s.enc.mode, s.pic.w, s.pic.h, s.drawn, s.dropped, f64(s.bytes) / 1024 / f64(s.drawn), time.duration_milliseconds(s.work) / f64(s.drawn))
+	s.stat_at = time.tick_now()
+	s.drawn, s.dropped, s.bytes, s.work = 0, 0, 0, 0
+}
+
+// Frames as fast as the terminal takes them, each waited for.
+bench :: proc(s: ^Session) -> string {
+	ms: [500]f64
+	for &v in ms {
+		step(s)
+		start := time.tick_now()
+		show_frame(s)
+		for s.t.acks < s.drawn && time.tick_since(start) < 5 * time.Second {
+			term_wait(s.t, 5 * time.Millisecond)
+			term_flush(s.t)
+			term_read(s.t)
+		}
+		v = time.duration_milliseconds(time.tick_since(start))
+	}
+	n := f64(len(ms))
+	mean := math.sum(ms[:]) / n
+	slice.sort(ms[:])
+	return fmt.aprintf("%v %dx%d px in %dx%d cells: %.0f kB/frame, own work %.2f ms, round trip mean %.2f p50 %.2f p99 %.2f max %.2f ms => %.0f fps\n", s.enc.mode, s.pic.w, s.pic.h, s.t.cols, s.t.rows, f64(s.bytes) / 1024 / n, time.duration_milliseconds(s.work) / n, mean, ms[250], ms[495], ms[499], 1000 / mean)
 }

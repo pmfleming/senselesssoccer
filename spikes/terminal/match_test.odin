@@ -296,11 +296,11 @@ keys_and_replies :: proc(t: ^testing.T) {
 	k.pressed.allocator = context.temp_allocator
 	feed :: proc(k: ^Term, s: string) -> int { return parse_input(k, transmute([]u8)s) }
 	feed(k, "\e[119;1:1u\e[100u") // w and d go down
-	testing.expect_value(t, stick(k), 1)
+	testing.expect_value(t, stick(k.held), 1)
 	feed(k, "\e[119;1:3u") // w comes up
-	testing.expect_value(t, stick(k), 2)
+	testing.expect_value(t, stick(k.held), 2)
 	feed(k, "\e[O") // focus lost: no key-ups will come
-	testing.expect_value(t, stick(k), -1)
+	testing.expect_value(t, stick(k.held), -1)
 	feed(k, "\e[32u\e[32;1:3u\e[112u") // a quick space, then p
 	testing.expect(t, k.tapped[.Fire] && !k.held[.Fire] && k.pressed[0] == 'p')
 	testing.expect_value(t, feed(k, "\e[?1u\e_Gi=99;O"), 5) // half a reply waits for the rest

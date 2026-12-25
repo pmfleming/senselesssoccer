@@ -77,7 +77,9 @@ put_colour :: proc(b: ^strings.Builder, lead: string, c: Colour) {
 	strings.write_byte(b, 'm')
 }
 
-encode_cells :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, cols, rows, top, left: int) {
+// Only what changed since the last frame is sent.
+encode_cells :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, p: Picture) {
+	cols, rows := p.cols, p.rows
 	if len(e.prev) != cols * rows {
 		delete(e.prev)
 		e.prev = make([]Cell, cols * rows)
@@ -94,7 +96,7 @@ encode_cells :: proc(e: ^Encoder, b: ^strings.Builder, f: ^Frame, cols, rows, to
 			cell := pack_cell(px[:cw * ch])
 			if !e.full && cell == e.prev[r * cols + c] do continue
 			e.prev[r * cols + c] = cell
-			if at != c do goto(b, top + r, left + c)
+			if at != c do goto(b, p.top + r, p.left + c)
 			at = c + 1
 			if cell.bg != bg { put_colour(b, "\e[48;2;", cell.bg); bg = cell.bg }
 			if cell.bits == 0 { strings.write_byte(b, ' '); continue }
@@ -170,6 +172,7 @@ enlarge :: proc(mem: []u8, f: ^Frame, scale: int) {
 Picture :: struct {
 	w, h:                  int, // pixels
 	cols, rows, top, left: int, // cells, 1-based position
+	screen:                [2]int, // cells of the whole window, so a resize shows
 	scale:                 int, // screen pixels per picture pixel, .Kitty only
 }
 
@@ -177,7 +180,7 @@ place_picture :: proc(t: ^Term, mode: Mode, wide: bool) -> (p: Picture) {
 	rows := t.rows - 2 // score line above, status line below
 	cw, ch := 2, 4
 	if mode == .Half do cw, ch = 1, 2
-	p.cols, p.rows = t.cols, rows
+	p.cols, p.rows, p.screen = t.cols, rows, {t.cols, t.rows}
 	switch mode {
 	case .Octant, .Half:
 		if !wide {
