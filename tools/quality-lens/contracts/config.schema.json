@@ -37,6 +37,13 @@
 			},
 			"description": "Files that count as tests."
 		},
+		"debug_files": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			},
+			"description": "Files with tools for developers that ship inside the program. Their lines and what only they reach are counted apart from the product."
+		},
 		"collections": {
 			"type": "object",
 			"additionalProperties": {
@@ -135,6 +142,47 @@
 				}
 			}
 		},
+		"coverage": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"mode": {
+					"type": "string",
+					"enum": [
+						"required",
+						"optional",
+						"off"
+					]
+				},
+				"per_test": {
+					"type": "boolean",
+					"description": "Run each @(test) by itself, to tell what it adds."
+				},
+				"runs": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"additionalProperties": false,
+						"properties": {
+							"name": {
+								"type": "string"
+							},
+							"package": {
+								"type": "string"
+							},
+							"args": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"description": "Programs that test themselves when given these arguments."
+				}
+			},
+			"description": "Tests to run under kcov. Every @(test) procedure is included without being named."
+		},
 		"limits": {
 			"type": "object",
 			"additionalProperties": false,
@@ -152,6 +200,14 @@
 				},
 				"cognitive": {
 					"type": "integer"
+				},
+				"effort": {
+					"type": "number",
+					"description": "Halstead effort of a procedure."
+				},
+				"locality": {
+					"type": "number",
+					"description": "The least locality a product file should have, 0 to 100."
 				},
 				"nesting": {
 					"type": "integer"

@@ -19,6 +19,7 @@ Config :: struct {
 	packages:             []string `json:"packages"`,
 	exclude:              []string `json:"exclude"`,
 	test_files:           []string `json:"test_files"`,
+	debug_files:          []string `json:"debug_files"`, // tools for developers that ship inside the program
 	collections:          map[string]string `json:"collections"`,
 	odin_args:            []string `json:"odin_args"`,
 	timeout_seconds:      int `json:"timeout_seconds"`,
@@ -26,6 +27,7 @@ Config :: struct {
 	fail_on:              string `json:"fail_on"`, // new findings of this level or above fail the command
 	require_complete:     bool `json:"require_complete"`, // missing evidence is not a pass
 	gates:                Gate_Config `json:"gates"`,
+	coverage:             Coverage_Config `json:"coverage"`,
 	limits:               Limits `json:"limits"`,
 	clones:               Clone_Config `json:"clones"`,
 	rules:                map[string]Rule_Setting `json:"rules"`,
@@ -44,12 +46,28 @@ Gate_Config :: struct {
 	fail_on_bad_memory: bool `json:"fail_on_bad_memory"`,
 }
 
+// Which tests to run under kcov: every @(test), and programs that test
+// themselves when they are given some arguments.
+Coverage_Config :: struct {
+	mode:     string `json:"mode"`, // "required", "optional" or "off"
+	per_test: bool `json:"per_test"`, // run each @(test) by itself, to tell what it adds
+	runs:     []Coverage_Run `json:"runs"`,
+}
+
+Coverage_Run :: struct {
+	name:         string `json:"name"`,
+	package_path: string `json:"package"`,
+	args:         []string `json:"args"`,
+}
+
 // A measurement above its limit is a signal: a reason to look, not a defect.
 // Zero switches a limit off.
 Limits :: struct {
 	level:                string `json:"level"`,
 	cyclomatic:           int `json:"cyclomatic"`,
 	cognitive:            int `json:"cognitive"`,
+	effort:               f64 `json:"effort"`,
+	locality:             f64 `json:"locality"`, // the least a product file should have
 	nesting:              int `json:"nesting"`,
 	parameters:           int `json:"parameters"`,
 	statements:           int `json:"statements"`,
@@ -109,10 +127,13 @@ default_config :: proc() -> Config {
 			vet_flags = DEFAULT_VET_FLAGS,
 			sanitizer = "address",
 		},
+		coverage = {mode = "optional", per_test = true},
 		limits = {
 			level = "info",
 			cyclomatic = 20,
-			cognitive = 15,
+			cognitive = 11,
+			effort = 100_000,
+			locality = 97,
 			nesting = 4,
 			parameters = 7,
 			statements = 60,
@@ -167,6 +188,7 @@ validate_config :: proc(config: ^Config) -> (problem: string) {
 		{"gates.vet", config.gates.vet},
 		{"gates.test", config.gates.test},
 		{"gates.test_sanitized", config.gates.test_sanitized},
+		{"coverage.mode", config.coverage.mode},
 	}
 	for gate in gates {
 		problem = one_of(gate[0], gate[1], "required", "optional", "off")
@@ -179,6 +201,7 @@ validate_config :: proc(config: ^Config) -> (problem: string) {
 		problem = one_of(fmt.aprintf("rules[%q].level", id), setting.level, "", "error", "warning", "info", "off")
 		if problem != "" do return
 	}
+	for run in config.coverage.runs do if run.name == "" || run.package_path == "" do return "each of coverage.runs needs a name and a package"
 	ids := make(map[string]bool)
 	for &rule, i in config.architecture {
 		if rule.id == "" do return fmt.aprintf("architecture[%d] has no id", i)
