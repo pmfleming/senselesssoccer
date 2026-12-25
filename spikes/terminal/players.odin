@@ -88,9 +88,6 @@ header_contact :: proc(g: ^Game, p: ^Player, i: int) {
 	p.won = true
 }
 
-// Has the other side got the ball at its feet?
-theirs :: proc(g: ^Game, team: int) -> bool { return g.owner >= 0 && g.players[g.owner].team != team }
-
 // The dribble is loose, so the ball may run this far (squared) before it
 // counts as lost. Pressing the button inside this range still plays it.
 KEEP_RANGE :: 324

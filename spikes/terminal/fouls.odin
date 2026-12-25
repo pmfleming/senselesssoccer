@@ -4,21 +4,11 @@ import "core:math/linalg"
 
 // Referee: fouls, cards, free kicks and penalties.
 
-Card :: enum { None, Yellow, Red }
-
-BOX_L, BOX_R :: 193.0, 478.0 // [S]
-BOX_DEPTH :: 87.0 // [S]
 PENALTY_SPOT :: 58.0 // from the goal line [S]
 
 // Chance in 16 of a card for an ordinary foul, by the referee of the day;
 // the published table for a three-minute match [S].
 STRICTNESS := [16]int{4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 7, 7, 8, 9, 10}
-
-own_line :: proc(g: ^Game, team: int) -> f32 { return goal_y(g, 1 - team) }
-
-in_own_box :: proc(g: ^Game, team: int, at: [2]f32) -> bool {
-	return at.x >= BOX_L && at.x <= BOX_R && abs(at.y - own_line(g, team)) <= BOX_DEPTH
-}
 
 // A slide that meets the man. He goes down either way. The original calls it
 // when the two face within one step of each other [S]; here also from the side
@@ -74,27 +64,4 @@ pick_card :: proc(g: ^Game, p: ^Player, last: bool) -> Card { // [S]
 	if !last && rnd(g, 16) >= STRICTNESS[g.referee] do return .None
 	rare := rnd(g, 8) == 0
 	return .Red if rare != last || p.booked else .Yellow
-}
-
-send_off :: proc(g: ^Game) {
-	for &p in g.players do if p.sent_off && p.state != .Off {
-		p.state = .Off
-		p.pos = {-1000, -1000}
-		p.dest = p.pos
-	}
-	g.card = .None
-}
-
-// Everyone but the taker and the keeper waits outside the box and its arc.
-clear_box :: proc(g: ^Game, team: int) {
-	line := goal_y(g, team)
-	side: f32 = 1 if line == Y0 else -1
-	for &p, i in g.players {
-		if p.slot == 0 {
-			if p.team != team do p.dest = {CX, line + side * 4}
-			continue
-		}
-		if i == g.taker || p.state == .Off do continue
-		if abs(p.dest.y - line) < 116 do p.dest.y = line + side * (112 + f32(p.slot % 3) * 9)
-	}
 }

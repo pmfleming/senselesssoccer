@@ -3,7 +3,7 @@ package main
 import "core:math"
 import "core:math/linalg"
 
-// The ball: flight, kicks, passes, aftertouch, and leaving the field.
+// The ball: flight, kicks, passes, and aftertouch.
 
 step_ball_motion :: proc(b: ^Ball) {
 	d := b.dest - b.pos
@@ -154,55 +154,3 @@ settle_kick :: proc(b: ^Ball, back: bool) {
 }
 
 KICK_SCALE := [4]f32{0.75, 0.875, 1, 0.875} // along, slanting, across
-
-update_ball :: proc(g: ^Game) {
-	b := &g.ball
-	if g.phase == .Restart {
-		b.speed, b.vz = 0, 0
-		if g.restart != .Keeper do b.z = 0
-		return
-	}
-	was := b.pos.y
-	step_ball_motion(b)
-	if g.phase == .Goal do rest_in_net(b)
-	if g.phase != .Play do return
-	switch {
-	case b.pos.y < Y0: cross_goal_line(g, was, Y0)
-	case b.pos.y > Y1: cross_goal_line(g, was, Y1)
-	case b.pos.x < X0 || b.pos.x > X1:
-		begin_restart(g, .Throw_In, 1 - b.by_team, {clamp(b.pos.x, X0, X1), clamp(b.pos.y, Y0 + 6, Y1 - 6)})
-	}
-}
-
-rest_in_net :: proc(b: ^Ball) {
-	top := b.pos.y < CY
-	b.pos.x = clamp(b.pos.x, GOAL_L + 2, GOAL_R - 2)
-	b.pos.y = clamp(b.pos.y, 120, 127) if top else clamp(b.pos.y, 771, 782)
-	b.z = min(b.z, b.pos.y - 118 if top else 13) // stays under the net as seen from above
-	if b.pos.y == 120 || b.pos.y == 782 do b.speed *= 0.5
-}
-
-// Goal, woodwork, corner or goal kick.
-cross_goal_line :: proc(g: ^Game, was, line: f32) {
-	b := &g.ball
-	attacking := 0 if goal_y(g, 0) == line else 1
-	if b.pos.x > GOAL_L && b.pos.x < GOAL_R && b.z < BAR_Z {
-		g.teams[attacking].score += 1
-		g.scorer, g.scored_by = b.by, attacking
-		g.phase, g.timer, g.owner = .Goal, 150, -1
-		b.kind = .None
-		return
-	}
-	if b.pos.x >= POST_L && b.pos.x <= POST_R && b.z <= 19 && (was - line) * (b.pos.y - line) <= 0 {
-		// Post or bar: bounce back, lose 25% [S].
-		b.pos.y = 2 * line - b.pos.y
-		if (b.dest.y - line) * (CY - line) < 0 do b.dest.y = 2 * b.pos.y - b.dest.y
-		b.dest.x += f32(rnd(g, 32) * 16 - 256)
-		b.speed *= 0.75
-		b.kind = .None
-		return
-	}
-	left, top := b.pos.x < CX, line == Y0
-	if b.by_team == attacking do begin_restart(g, .Goal_Kick, 1 - attacking, {276 if left else 396, 154 if top else 744})
-	else do begin_restart(g, .Corner, attacking, {86 if left else 585, 134 if top else 764})
-}

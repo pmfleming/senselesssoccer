@@ -24,6 +24,20 @@ begin_restart :: proc(g: ^Game, kind: Restart, team: int, at: [2]f32) {
 	if kind == .Penalty do clear_box(g, team)
 }
 
+// Everyone but the taker and the keeper waits outside the box and its arc.
+clear_box :: proc(g: ^Game, team: int) {
+	line := goal_y(g, team)
+	side: f32 = 1 if line == Y0 else -1
+	for &p, i in g.players {
+		if p.slot == 0 {
+			if p.team != team do p.dest = {CX, line + side * 4}
+			continue
+		}
+		if i == g.taker || p.state == .Off do continue
+		if abs(p.dest.y - line) < 116 do p.dest.y = line + side * (112 + f32(p.slot % 3) * 9)
+	}
+}
+
 pick_taker :: proc(g: ^Game, kind: Restart, team: int, at: [2]f32) -> int {
 	base := team * 11
 	taker := g.taker

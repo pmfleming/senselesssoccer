@@ -5,8 +5,6 @@ import "core:math/linalg"
 // One team's turn: which player is in control, and what the stick and button
 // make him do. The computer and a person go through the same code.
 
-Button :: enum { None, Pressed, Tap, Kick }
-
 // Up to 4 held updates then release is a tap, the 5th is a kick [S].
 read_button :: proc(t: ^Team, fire: bool) -> Button {
 	was := t.held
