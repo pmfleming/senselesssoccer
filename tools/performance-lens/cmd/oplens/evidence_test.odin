@@ -49,6 +49,11 @@ frames_become_metrics :: proc(t: ^testing.T) {
 	expect(t, "phase.encode.p50_ms" in m, false)
 	expect(t, "temp.p50_bytes" in m, false) // never counted
 	expect(t, "phase.draw.p99_ms" in m, true)
+
+	log.frames[800].output = 10 // and never delivered
+	m, _ = measure_frames(log, 100, 20)
+	expect(t, "frames.missed" in m, false)
+	expect(t, m["work.max_ms"], 25)
 }
 
 @(test)

@@ -128,7 +128,7 @@ measure_frames :: proc(log: Log, warmup: int, deadline_ms: f64) -> (m: map[strin
 	frames := log.frames[warmup:len(log.frames) - 1]
 	work, delivery, interval, output, temp: [dynamic]f64
 	phases: [probe.Phase][dynamic]f64
-	missed, missed_preempted, late, catch_up, allocating: int
+	missed, missed_preempted, late, catch_up, allocating, unconfirmed: int
 	total: probe.Frame
 	heap_most: i64
 	previous_wake: i64 = -1
@@ -155,6 +155,7 @@ measure_frames :: proc(log: Log, warmup: int, deadline_ms: f64) -> (m: map[strin
 		previous_wake = wake
 		if f.steps > 1 do catch_up += int(f.steps) - 1
 		if f.output > 0 do append(&output, f64(f.output))
+		if f.output > 0 && f.delivered < 0 do unconfirmed += 1
 		if f.heap_allocs > 0 do allocating += 1
 		append(&temp, f64(f.temp_bytes))
 		heap_most = max(heap_most, f.heap_allocs)
@@ -168,13 +169,16 @@ measure_frames :: proc(log: Log, warmup: int, deadline_ms: f64) -> (m: map[strin
 
 	m["frames.count"] = f64(len(frames))
 	add_spread(&m, "work", "_ms", work[:])
-	add_spread(&m, "delivery", "_ms", delivery[:])
+	// Output of which nobody knows when it left may have been late.
+	if unconfirmed == 0 {
+		add_spread(&m, "delivery", "_ms", delivery[:])
+		m["frames.missed"] = f64(missed)
+		m["frames.missed_preempted"] = f64(missed_preempted)
+	}
 	add_spread(&m, "interval", "_ms", interval[:])
 	for p in probe.Phase do if total.phases[p] > 0 do add_spread(&m, fmt.tprintf("phase.%s", phase_name(p)), "_ms", phases[p][:])
 	add_spread(&m, "output", "_bytes", output[:])
 	if log.counted["temp"] do add_spread(&m, "temp", "_bytes", temp[:])
-	m["frames.missed"] = f64(missed)
-	m["frames.missed_preempted"] = f64(missed_preempted)
 	m["frames.late"] = f64(late)
 	m["frames.dropped"] = f64(total.dropped)
 	m["steps.catch_up"] = f64(catch_up)
@@ -202,6 +206,7 @@ why_missing :: proc(metric: string) -> string {
 	case strings.contains(metric, ".p99"): return "not measured (a p99 needs 500 values)"
 	case strings.contains(metric, ".p95"): return "not measured (a p95 needs 100 values)"
 	case strings.has_prefix(metric, "heap."): return "not measured: the program does not use oplens.counted"
+	case strings.has_prefix(metric, "delivery.") || strings.has_prefix(metric, "frames.missed"): return "not measured: the program did not say of all output when it was delivered"
 	case strings.has_prefix(metric, "temp."): return "not measured: the program does not use oplens.counted_temp"
 	}
 	return "not measured"
