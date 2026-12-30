@@ -4,7 +4,7 @@ package source_fixture
 
 import "core:fmt"
 
-Game :: struct { cells: []int, names: [dynamic]string }
+Game :: struct { cells: []int }
 
 run :: proc(g: ^Game) {
 	start := make([]int, 10) // before the loop: fine
@@ -30,10 +30,6 @@ tick :: proc(g: ^Game) {
 resize :: proc(g: ^Game) {
 	if len(g.cells) == 5 do return
 	g.cells = make([]int, 5) // guarded too
-}
-
-leaky :: proc(g: ^Game) {
-	for do append(&g.names, fmt.tprint("x"))
 }
 
 unrelated :: proc() -> []int {

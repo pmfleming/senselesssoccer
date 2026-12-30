@@ -127,5 +127,5 @@
 		},
 	],
 
-	advise: {packages: ["spikes/terminal"], loops: ["play"], hot: ["game_step"]},
+	advise: {packages: ["spikes/terminal"], loops: ["run_loop"], hot: ["game_step"]},
 }

@@ -25,8 +25,6 @@ Advisor :: struct {
 	visited:   map[string]bool,
 	advice:    [dynamic]Advice,
 	early_return: map[string]bool,
-	uses_temp: bool,
-	frees_temp: bool,
 }
 
 @(private = "file")
@@ -81,18 +79,14 @@ visit_hot :: proc(v: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 		return visitor(inner, visit_hot)
 	case ^ast.Return_Stmt:
 		if w.guarded do w.a.early_return[w.procedure] = true
-	case ^ast.Selector_Expr:
-		if n.field.name == "temp_allocator" do w.a.uses_temp = true
 	case ^ast.Call_Expr:
 		name := callee(n)
 		if name in w.a.procs do append(&w.a.queue, name)
-		if strings.has_prefix(name, "fmt.tprint") || strings.has_prefix(name, "fmt.ctprint") do w.a.uses_temp = true
 		temp := false
 		for arg in n.args {
 			if is_temp(arg) do temp = true
 			if f, ok := arg.derived_expr.(^ast.Field_Value); ok && is_temp(f.value) do temp = true
 		}
-		if name == "free_all" && temp do w.a.frees_temp = true
 		if allocates(name) && !temp {
 			append(&w.a.advice, Advice{node.pos.file, node.pos.line, w.procedure, fmt.aprintf("%s allocates on the heap", name), w.guarded || w.a.early_return[w.procedure]})
 		}
@@ -138,10 +132,7 @@ advise :: proc(path: string, loops, hot: []string) -> (out: []Advice, problem: s
 		bodies: [dynamic]^ast.Node
 		ast.walk(visitor({a = &a, collect_loops = &bodies}, visit_loops), lit.body)
 		if len(bodies) == 0 do return nil, fmt.aprintf("%s has no loop", name)
-		a.uses_temp, a.frees_temp = false, false
 		for b in bodies do ast.walk(visitor({a = &a, procedure = name}, visit_hot), b)
-		follow(&a)
-		if a.uses_temp && !a.frees_temp do append(&a.advice, Advice{lit.pos.file, lit.pos.line, name, "the frame uses context.temp_allocator but never calls free_all on it, so it grows without end", false})
 	}
 	for name in hot {
 		if name not_in a.procs do return nil, fmt.aprintf("there is no procedure %s in %s", name, path)
