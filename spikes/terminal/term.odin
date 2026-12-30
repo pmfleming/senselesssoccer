@@ -63,6 +63,7 @@ term_open :: proc(t: ^Term) -> bool {
 	posix.signal(.SIGHUP, on_stop)
 	posix.signal(.SIGINT, on_stop)
 	term_size(t)
+	reserve(&t.pressed, 64) // so that a key press allocates nothing
 	// Alt screen, hide cursor, no autowrap, focus events, then keyboard flags
 	// 1 (disambiguate) + 2 (event types) + 8 (all keys as escape codes).
 	// The query pair tells us whether the terminal understood.
