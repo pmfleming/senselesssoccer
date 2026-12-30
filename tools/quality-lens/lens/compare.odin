@@ -239,7 +239,7 @@ moved_procedures :: proc(before, after: ^Measurements) -> []string {
 @(private = "file")
 moved_files :: proc(before, after: ^Measurements) -> []string {
 	moved := make([dynamic]Moved)
-	for new in after.coupling.files {
+	for new in after.coupling.files do if new.class == "project" {
 		found := false
 		for old in before.coupling.files do if old.file == new.file {
 			found = true
@@ -248,7 +248,7 @@ moved_files :: proc(before, after: ^Measurements) -> []string {
 		}
 		if !found do append(&moved, Moved{0, fmt.aprintf("%s: new, locality %.1f", new.file, new.locality)})
 	}
-	for old in before.coupling.files {
+	for old in before.coupling.files do if old.class == "project" {
 		found := false
 		for new in after.coupling.files do found ||= new.file == old.file
 		if !found do append(&moved, Moved{0, fmt.aprintf("%s: gone", old.file)})

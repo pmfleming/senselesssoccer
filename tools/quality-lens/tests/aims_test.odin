@@ -51,6 +51,7 @@ four_aims_of_a_project :: proc(t: ^testing.T) {
 	testing.expect_value(t, m.volume.project.comment, 3)
 
 	for file in m.coupling.files {
+		testing.expectf(t, file.class == "test" || !slice.contains(file.used_by, "sim_test.odin"), "a test counts as a user of %s", file.file)
 		if file.file != "main.odin" do continue
 		// It uses World and step, self_test, and tune. Of its references to
 		// declarations of the project none is its own.

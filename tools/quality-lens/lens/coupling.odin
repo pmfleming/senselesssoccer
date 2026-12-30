@@ -151,7 +151,8 @@ measure_coupling :: proc(p: ^Project, imports: []Import, uses: []File_Use, index
 		inward, outward: Name_Set
 		for use in uses {
 			if use.from == file do name_set_add(&outward, use.to.path)
-			if use.to == file do name_set_add(&inward, use.from.path)
+			// A test that uses a file does not make the file more useful to the program.
+			if use.to == file && (use.from.class != .Test || file.class == .Test) do name_set_add(&inward, use.from.path)
 		}
 		files[i] = {file = file.path, known = file.semantics != nil, uses = name_set_sorted(&outward), used_by = name_set_sorted(&inward)}
 		for cycle in cycles do if slice.contains(cycle, file.path) do files[i].in_cycle = true

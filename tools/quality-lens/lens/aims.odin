@@ -106,7 +106,7 @@ structure_metrics :: proc(out: ^[dynamic]Aim_Metric, m: ^Measurements) {
 	add(out, known, "links", "links between files", f64(links), "lower")
 	add(out, known, "links.data", "of which only for types and constants", f64(data_links), "")
 	add(out, known, "cycles", "files that depend on each other in a circle", f64(in_cycle), "lower")
-	add(out, known, "leverage.mean", "leverage of files, mean", leverage / count, "higher")
+	add(out, known, "leverage.mean", "leverage of files, mean (rises with every link)", leverage / count, "")
 	add(out, known, "depth", "code lines per declaration other files use", f64(lines) / f64(max(surface, 1)), "higher")
 	add(out, true, "files", "files", f64(files), "")
 	packages: f64

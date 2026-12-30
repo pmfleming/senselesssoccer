@@ -46,7 +46,7 @@ measure_interfaces :: proc(p: ^Project, index: ^Usage_Index, uses: []File_Use, f
 		from := &files[at[use.file]]
 		from.all += 1
 		if use.to.file == use.file do from.own += 1
-		else do surface[use.to.parent if use.to.parent != nil else use.to] = true
+		else if use.file.class != .Test do surface[use.to.parent if use.to.parent != nil else use.to] = true
 	}
 	for d in surface do files[at[d.file]].surface += 1
 	for file, i in p.files {
