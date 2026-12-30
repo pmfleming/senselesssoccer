@@ -67,6 +67,7 @@ check "no output to compare" 4 "reported no digest" measure wordless "{scenario:
 check "a quick answer to input" 0 "[pass] p" measure quick "{scenario: 'quick', metric: 'latency.p50_ms', min: 1, max: 9}"
 check "a slow answer to input" 0 "[pass] p" measure sluggish "{scenario: 'sluggish', metric: 'latency.p50_ms', min: 30, max: 42}"
 check "no answer to input" 4 "only 0 of 100 inputs were answered" measure deaf "{scenario: 'deaf', metric: 'latency.p50_ms', max: 50}"
+check "a word that comes and goes by itself" 4 "without a key" measure blinking "{scenario: 'blinking', metric: 'latency.p50_ms', max: 50}"
 
 if command -v cage >/dev/null && command -v ghostty >/dev/null; then
 	# The fixture mentions a shared image, which a replay must refuse.

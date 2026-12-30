@@ -21,6 +21,7 @@
 		quick: {kind: "Latency", command: ["build/tty"], launches: 3, samples: 40, send: "p", expect: "PAUSED", reset: "p", quit: "q"},
 		sluggish: {kind: "Latency", command: ["build/tty", "3"], launches: 3, samples: 20, send: "p", expect: "PAUSED", reset: "p", quit: "q"},
 		deaf: {kind: "Latency", command: ["build/tty"], launches: 1, send: "x", expect: "PAUSED", reset: "x", quit: "q"},
+		blinking: {kind: "Latency", command: ["build/tty"], env: {BLINK: "1"}, launches: 1, send: "x", expect: "PAUSED", reset: "x", quit: "q"},
 		real: {kind: "Replay", command: ["build/tty", "0", "60"], launches: 1, warmup_frames: 5, interval_ms: 10},
 		homeless: {kind: "Terminal", command: ["build/tty", "0", "60"], launches: 1},
 		missing: {command: ["build/nothing"], launches: 1},

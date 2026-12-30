@@ -42,6 +42,7 @@ main :: proc() {
 	defer send(tty, "\e[?2026l")
 
 	on, shown, answered := false, false, false
+	blinks := os.get_env("BLINK", context.allocator) != ""
 	due := 0
 	for n := 0; limit == 0 || n < limit; n += 1 {
 		oplens.frame()
@@ -58,6 +59,7 @@ main :: proc() {
 			}
 		}
 		if on != shown && n >= due do shown = on
+		if blinks do shown = n % 40 >= 30
 		if n > 20 && !answered do os.exit(4)
 		oplens.phase(.Write)
 		text := fmt.tprintf("\e[?2026h\e[1;1H%s\e[?2026l", "PAUSED" if shown else "......")

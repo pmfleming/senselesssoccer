@@ -68,6 +68,7 @@ run_pty :: proc(s: Scenario, program, root, dir: string, env: map[string]string,
 	if screen.images > 0 do m["pty.shared_images"] = f64(screen.images)
 	add_spread(m, "pty.frame", "_bytes", screen.frame_bytes[:])
 	if s.kind == .Latency {
+		if fingers.unasked do return screen, fmt.aprintf("%q appears or disappears without a key, so it answers nothing", s.expect)
 		if len(fingers.took) < s.samples do return screen, fmt.aprintf("only %d of %d inputs were answered; the first missing one was input %d", len(fingers.took), s.samples, fingers.unanswered)
 		add_spread(m, "latency", "_ms", fingers.took[:])
 	}
@@ -75,6 +76,10 @@ run_pty :: proc(s: Scenario, program, root, dir: string, env: map[string]string,
 }
 
 // ---------------------------------------------------------------- latency
+
+// An answer may take this long. Before the first key the program is watched for
+// as long, so that a word which comes by itself is not taken for one.
+ANSWER_LIMIT :: time.Second
 
 // Presses a key at random moments and waits for the frame that shows the
 // result. This is the time from the program's input to its output: the
@@ -89,6 +94,7 @@ Fingers :: struct {
 	frames:     int,
 	took:       [dynamic]f64,
 	unanswered: int,
+	unasked:    bool, // the answer came or went without a key
 }
 
 @(private = "file")
@@ -101,7 +107,9 @@ fingers_frame :: proc(s: ^Screen, at: time.Tick, user: rawptr) {
 	f := (^Fingers)(user)
 	f.frames += 1
 	if f.looking_for == "" do return
-	f.seen = strings.contains(string(s.frame[:]), f.looking_for)
+	seen := strings.contains(string(s.frame[:]), f.looking_for)
+	if seen != f.seen do f.unasked ||= seen ? f.state != .Waiting : f.state != .Rest
+	f.seen = seen
 	if f.state == .Waiting && f.seen {
 		append(&f.took, time.duration_milliseconds(time.tick_diff(f.pressed, at)))
 		f.state = .Undo
@@ -111,10 +119,12 @@ fingers_frame :: proc(s: ^Screen, at: time.Tick, user: rawptr) {
 
 // True when all samples were taken, or the program stopped answering.
 fingers_move :: proc(f: ^Fingers, s: Scenario, screen: ^Screen) -> (done: bool) {
+	if f.unasked do return true
 	switch f.state {
 	case .Start:
+		if f.looking_for == "" do f.pressed = time.tick_now()
 		f.looking_for = s.expect
-		if f.frames < 25 do return
+		if f.frames < 25 || time.tick_since(f.pressed) < ANSWER_LIMIT do return
 		f.state = .Rest
 		rest(f, 0)
 	case .Rest:
@@ -124,7 +134,7 @@ fingers_move :: proc(f: ^Fingers, s: Scenario, screen: ^Screen) -> (done: bool) 
 		f.pressed = time.tick_now()
 		f.state = .Waiting
 	case .Waiting:
-		if time.tick_since(f.pressed) > time.Second { f.unanswered = len(f.took) + 1; return true }
+		if time.tick_since(f.pressed) > ANSWER_LIMIT { f.unanswered = len(f.took) + 1; return true }
 	case .Undo:
 		if time.tick_since(f.next) < 0 do return
 		append(&screen.reply, s.reset)
