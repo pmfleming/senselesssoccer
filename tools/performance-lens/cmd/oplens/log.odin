@@ -119,6 +119,37 @@ phase_name :: proc(p: probe.Phase) -> string {
 
 MS :: 1e6
 
+// One of the frames that took longest, with what is known of the reason.
+Slow_Frame :: struct {
+	frame:     int, // counted from the start of the program
+	work_ms:   f64,
+	phases:    map[string]f64, // ms
+	steps, preempted, faults, heap_allocs: i64,
+}
+
+@(private = "file")
+work_of :: proc(f: probe.Frame) -> (ns: i64) {
+	for p in probe.Phase do if p != .Wait && p != .Consume do ns += f.phases[p]
+	return
+}
+
+slowest_frames :: proc(log: Log, warmup: int) -> []Slow_Frame {
+	order := make([]int, len(log.frames) - warmup - 1)
+	for &n, i in order do n = warmup + i
+	context.user_ptr = raw_data(log.frames)
+	slice.stable_sort_by(order, proc(a, b: int) -> bool {
+		frames := ([^]probe.Frame)(context.user_ptr)
+		return work_of(frames[a]) > work_of(frames[b])
+	})
+	out := make([]Slow_Frame, min(3, len(order)))
+	for &s, i in out {
+		f := log.frames[order[i]]
+		s = {frame = order[i], work_ms = f64(work_of(f)) / MS, steps = f.steps, preempted = f.preempted, faults = f.faults, heap_allocs = f.heap_allocs}
+		for p in probe.Phase do if p != .Wait && p != .Consume && f.phases[p] > 0 do s.phases[phase_name(p)] = f64(f.phases[p]) / MS
+	}
+	return out
+}
+
 // Frames up to `warmup` are start-up, and the last one runs into shutdown;
 // neither counts.
 measure_frames :: proc(log: Log, warmup: int, deadline_ms: f64) -> (m: map[string]f64, problem: string) {
@@ -134,11 +165,10 @@ measure_frames :: proc(log: Log, warmup: int, deadline_ms: f64) -> (m: map[strin
 	previous_wake: i64 = -1
 
 	for f in frames {
-		busy: i64
+		busy := work_of(f)
 		for p in probe.Phase {
 			append(&phases[p], f64(f.phases[p]) / MS)
 			total.phases[p] += f.phases[p]
-			if p != .Wait && p != .Consume do busy += f.phases[p]
 		}
 		append(&work, f64(busy) / MS)
 		if f.delivered >= 0 do append(&delivery, f64(f.delivered) / MS)

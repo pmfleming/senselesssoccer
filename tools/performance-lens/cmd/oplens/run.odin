@@ -88,6 +88,7 @@ launch :: proc(c: Config, id: string, s: Scenario, program, run_dir: string, n: 
 	if l.problem != "" do return
 	metrics: map[string]f64
 	metrics, l.problem = measure_frames(log, s.warmup_frames, s.deadline_ms)
+	if l.problem == "" do l.slowest = slowest_frames(log, s.warmup_frames)
 	for k, v in l.metrics do metrics[k] = v
 	if s.kind == .Headless do delete_key(&metrics, "steps.catch_up") // frames are batches there
 	l.metrics, l.notes, l.sites = metrics, log.notes, log.sites

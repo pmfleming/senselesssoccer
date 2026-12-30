@@ -66,10 +66,13 @@ report :: proc(e: Evidence, all_metrics: bool) {
 		for l, i in r.launches do if l.problem != "" do fmt.printfln("  launch %d: %s", i + 1, l.problem)
 		if first.unprobed != "" do fmt.printfln("  seen from outside only: %s", first.unprobed)
 		table(values, all_metrics)
+		slowest(r.launches)
+		// Launches may differ, so the places come from the one that allocated most.
+		most := worst_launch(r.launches, "heap.allocs")
 		shown := 0
-		for s in first.sites {
+		for s in r.launches[most].sites {
 			// The probe also saw the last frame, in which the program shuts down.
-			if s.kind == "heap" && first.metrics["heap.allocs"] == 0 do continue
+			if s.kind == "heap" && r.launches[most].metrics["heap.allocs"] == 0 do continue
 			if shown == 8 { fmt.println("  ... and more places, see evidence.json"); break }
 			shown += 1
 			fmt.printfln("  allocates (%s) %6d x, %9d bytes  %s  %s", s.kind, s.allocs, s.bytes, s.place, s.procedure)
@@ -93,6 +96,25 @@ report :: proc(e: Evidence, all_metrics: bool) {
 		if unselected > 0 do fmt.printfln("    %d gates not selected", unselected)
 	}
 	if e.partial do fmt.println("PARTIAL: some scenarios were not selected")
+}
+
+@(private = "file")
+worst_launch :: proc(launches: []Launch, metric: string) -> (worst: int) {
+	for l, i in launches do if l.metrics[metric] > launches[worst].metrics[metric] do worst = i
+	return
+}
+
+@(private = "file")
+slowest :: proc(launches: []Launch) {
+	n := worst_launch(launches, "work.max_ms")
+	for s, i in launches[n].slowest {
+		if i == 0 do fmt.printfln("  slowest frames, launch %d", n + 1)
+		names, _ := slice.map_keys(s.phases, context.temp_allocator)
+		slice.sort(names)
+		fmt.printf("    #%-6d %s ms:", s.frame, number(s.work_ms))
+		for name in names do if s.phases[name] >= 0.01 do fmt.printf(" %s %s", name, number(s.phases[name]))
+		fmt.printfln("; %d steps, preempted %d, faults %d, heap %d", s.steps, s.preempted, s.faults, s.heap_allocs)
+	}
 }
 
 @(private = "file")

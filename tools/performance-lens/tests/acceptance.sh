@@ -49,6 +49,7 @@ check "a kept promise" 0 "[pass] p" measure steady \
 check "a changed result" 2 "result changed" measure salted "{scenario: 'salted', metric: 'digest', equals: '$digest'}"
 check "an allocation, with its place" 2 "loop/main.odin:40" measure allocating "{scenario: 'allocating', metric: 'heap.allocs', max: 0}"
 check "allocations nobody counted" 4 "does not use oplens.counted" measure uncounted "{scenario: 'uncounted', metric: 'heap.allocs', max: 0}"
+check "the slowest frames" 2 "slowest frames, launch" measure slow "{scenario: 'slow', metric: 'frames.missed', max: 0}"
 check "dropped frames nobody counted" 4 "never calls oplens.dropped" measure uncounted "{scenario: 'uncounted', metric: 'frames.dropped', max: 0}"
 check "no dropped frames" 0 "[pass] p" measure steady "{scenario: 'steady', metric: 'frames.dropped', max: 0}"
 check "missed deadlines" 2 "FAIL          slow frames.missed" measure slow "{scenario: 'slow', metric: 'frames.missed', max: 0}"

@@ -52,6 +52,17 @@ frames_become_metrics :: proc(t: ^testing.T) {
 	expect(t, "phase.draw.p99_ms" in m, true)
 	for name in m do testing.expectf(t, is_metric(name), "%s cannot be given a limit", name)
 
+	log.frames[900].phases[.Simulate], log.frames[900].faults = 70e6, 5
+	log.frames[1100].phases[.Draw] = 90e6 // shutdown
+	slow := slowest_frames(log, 100)
+	expect(t, len(slow), 3)
+	expect(t, slow[0].frame, 900)
+	expect(t, slow[0].work_ms, 71)
+	expect(t, slow[0].phases["simulate"], 70)
+	expect(t, slow[0].faults, 5)
+	expect(t, slow[1].frame, 199)
+	log.frames[900].phases[.Simulate] = 0
+
 	log.frames[800].output = 10 // and never delivered
 	m, _ = measure_frames(log, 100, 20)
 	expect(t, "frames.missed" in m, false)

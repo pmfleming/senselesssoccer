@@ -31,6 +31,7 @@ Launch :: struct {
 	metrics:    map[string]f64,
 	notes:      map[string]string,
 	sites:      []Site,
+	slowest:    []Slow_Frame,
 	raw:        string, // directory with the log and output, relative to the run
 }
 
