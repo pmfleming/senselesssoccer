@@ -127,6 +127,7 @@ default_config :: proc() -> Config {
 			test_sanitized = "off",
 			vet_flags = DEFAULT_VET_FLAGS,
 			sanitizer = "address",
+			fail_on_bad_memory = true,
 		},
 		coverage = {mode = "optional", per_test = true},
 		limits = {
