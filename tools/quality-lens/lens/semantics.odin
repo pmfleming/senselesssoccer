@@ -82,7 +82,8 @@ read_package_semantics :: proc(p: ^Project, pkg: ^Package, result: Command_Resul
 		return
 	}
 	if result.exit_code != 0 {
-		add_gap(p, pkg.path, "type information is incomplete: %s", describe_failure(result))
+		add_gap(p, pkg.path, "no type information: %s", describe_failure(result))
+		return
 	}
 	uncovered := 0
 	files: for file in pkg.files {

@@ -17,6 +17,7 @@ Declaration :: struct {
 	root:       bool, // reached from outside the source: main, @(test), @(export), a library's public names
 	settled:    bool, // it has a use that no identifier shows, so nothing is claimed about it
 	used_by:    [dynamic]^Declaration,
+	members:    int, // fields of a type
 	written_by: int, // how often it is only written
 	reach:      bit_set[Reach],
 }
@@ -163,6 +164,7 @@ collect_members :: proc(index: ^Usage_Index, parent: ^Declaration, public: bool)
 		if !is_ident do return
 		member := add_declaration(index, parent.file, at, ident, strings.concatenate({parent.name, ".", ident.name}), kind)
 		member.parent, member.class = parent, parent.class
+		parent.members += 1
 		member.settled = settled || strings.has_prefix(ident.name, "_")
 	}
 	for i in parent.index ..< file.tree[parent.index].end {
@@ -235,7 +237,8 @@ is_only_written :: proc(file: ^Source_File, index: int) -> bool {
 }
 
 // Uses of all members at once: a struct that is compared or a map's key, an
-// enum that is iterated, converted to or handed to a procedure.
+// enum that is iterated, converted to or handed to a procedure, and any value
+// that is filled by position or printed.
 @(private = "file")
 settle_indirect_uses :: proc(index: ^Usage_Index, file: ^Source_File, at: int) {
 	settle :: proc(index: ^Usage_Index, type, kind: string) {
@@ -259,9 +262,22 @@ settle_indirect_uses :: proc(index: ^Usage_Index, file: ^Source_File, at: int) {
 		settle_types(index, file, n.expr)
 		if type := expr_type(file, n.expr); strings.has_prefix(type, "[") do settle(index, type, "member")
 	case ^ast.Type_Cast: settle_types(index, file, n.type)
+	case ^ast.Comp_Lit:
+		// Values by position fill every field without naming one. When the type is
+		// left out as well, it may be any with that many fields.
+		if len(n.elems) == 0 do return
+		if _, named := n.elems[0].derived.(^ast.Field_Value); named do return
+		settle_types(index, file, n.type)
+		if n.type == nil do for d in index.declarations do if d.parent != nil && d.kind == "field" && d.parent.members == len(n.elems) do d.settled = true
 	case ^ast.Call_Expr:
 		settle_types(index, file, n.expr)
-		for argument in n.args do settle_types(index, file, argument)
+		reads_whole := strings.contains(expr_type(file, n.expr), "any") // as fmt.println does
+		for argument in n.args {
+			settle_types(index, file, argument)
+			if !reads_whole do continue
+			settle(index, expr_type(file, argument), "")
+			if literal, is_literal := argument.derived.(^ast.Comp_Lit); is_literal do settle_types(index, file, literal.type)
+		}
 	}
 }
 

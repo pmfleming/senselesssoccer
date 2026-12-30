@@ -44,11 +44,11 @@ four_aims_of_a_project :: proc(t: ^testing.T) {
 	for escape in m.escapes do append(&escapes, fmt.aprintf("%s:%d %s", escape.file, escape.line, escape.kind))
 	expect_same(t, unused[:], marked(project, "// is: "))
 	expect_same(t, escapes[:], marked(project, "// escape: "))
-	testing.expect_value(t, m.usage.undecided, 3) // World._pad, Kind.One and Kind.Two
+	testing.expect_value(t, m.usage.undecided, 6) // World._pad, Kind.One, Kind.Two and what Colour and Place hold
 
 	// Counted by hand: a line with code and a comment is a code line.
 	testing.expect_value(t, m.volume.debug, lens.Volume{code = 4, comment = 0, blank = 1, tokens = 22})
-	testing.expect_value(t, m.volume.project.comment, 3)
+	testing.expect_value(t, m.volume.project.comment, 4)
 
 	for file in m.coupling.files {
 		testing.expectf(t, file.class == "test" || !slice.contains(file.used_by, "sim_test.odin"), "a test counts as a user of %s", file.file)
@@ -69,7 +69,7 @@ four_aims_of_a_project :: proc(t: ^testing.T) {
 	case "step":
 		// Its first lines hold several statements; only what follows the 50 never ran.
 		testing.expect(t, procedure.built)
-		testing.expectf(t, slice.equal(procedure.missed, []int{34}), "missed %v", procedure.missed)
+		testing.expectf(t, slice.equal(procedure.missed, []int{35}), "missed %v", procedure.missed)
 		testing.expect_value(t, procedure.units - procedure.covered, 2)
 	case "main", "dead":
 		testing.expect(t, !procedure.built)

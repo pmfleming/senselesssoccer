@@ -1,5 +1,6 @@
 package main
 
+import "core:fmt"
 import "core:mem"
 import "core:strconv"
 
@@ -58,6 +59,22 @@ exported :: proc(data: rawptr, size: int) -> int { // escape: rawptr
 	_ = remember() // escape: ignored_error
 	number := strconv.parse_int("1") or_else 0
 	return numbers[size] + int(bits) + number + grouped(size) // escape: pointer_arithmetic
+}
+
+// Neither field is named, but one value is filled by position and one printed.
+Colour :: struct {
+	red, green: u8,
+}
+
+Place :: struct {
+	row: int,
+}
+
+@(export)
+shown :: proc() {
+	colours := []Colour{{1, 2}}
+	_ = colours
+	fmt.println(Place{})
 }
 
 Memory_Error :: enum {
