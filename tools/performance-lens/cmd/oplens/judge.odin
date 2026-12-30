@@ -1,6 +1,7 @@
 package main
 
 import "core:fmt"
+import "core:strings"
 
 // What the evidence says about each promise.
 
@@ -58,6 +59,12 @@ Judged_Promise :: struct {
 // Timings need agreement between launches; one run proves nothing.
 MIN_TIMED_LAUNCHES :: 3
 
+// Unknown when the program has no probes.
+is_unoptimised :: proc(l: Launch) -> bool {
+	build := l.notes["build"]
+	return build != "" && !strings.has_prefix(build, "Speed") && !strings.has_prefix(build, "Aggressive")
+}
+
 judge_gate :: proc(g: Gate, r: Result, planned: int) -> (v: Verdict) {
 	v.gate = g
 	if r.not_run != "" do return {gate = g, outcome = .Not_Run, reason = r.not_run}
@@ -77,6 +84,7 @@ judge_gate :: proc(g: Gate, r: Result, planned: int) -> (v: Verdict) {
 		return
 	}
 
+	if is_timing(g.metric) do for l in r.launches do if is_unoptimised(l) do return {gate = g, outcome = .Incomplete, reason = fmt.tprintf("an %s build says nothing about the speed of the released program: build with -o:speed", l.notes["build"])}
 	over, quiet, quiet_over: int
 	noise := ""
 	for l in r.launches {

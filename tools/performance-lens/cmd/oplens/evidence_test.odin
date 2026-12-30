@@ -116,6 +116,10 @@ timings_need_agreement :: proc(t: ^testing.T) {
 	busy = launches(g.metric, 5, 6, 7)
 	busy.launches[1].noisy = "busy"
 	expect(t, judge_gate(g, busy, 3).outcome, Outcome.Pass)
+	busy.launches[2].notes["build"] = "Speed, debug"
+	expect(t, judge_gate(g, busy, 3).outcome, Outcome.Pass)
+	busy.launches[2].notes["build"] = "Minimal"
+	expect(t, judge_gate(g, busy, 3).outcome, Outcome.Incomplete)
 }
 
 @(test)
