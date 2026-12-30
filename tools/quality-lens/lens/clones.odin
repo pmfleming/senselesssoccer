@@ -19,7 +19,7 @@ Clone_Group :: struct {
 
 Clone_Report :: struct {
 	groups:           []Clone_Group `json:"groups"`,
-	duplicated_lines: int `json:"duplicated_lines"`,
+	duplicated_lines: int `json:"duplicated_lines"`, // code lines, as are the next
 	source_lines:     int `json:"source_lines"`,
 	percent:          f64 `json:"percent"`,
 }
@@ -48,16 +48,15 @@ find_clones :: proc(p: ^Project) -> (report: Clone_Report) {
 	matches := repeated_ranges(tokens, p.config.clones.min_tokens, p.config.clones.min_lines)
 	report.groups = group_matches(p, tokens, matches)
 
-	duplicated := make(map[string]map[int]bool)
-	for group in report.groups {
-		for instance in group.instances {
-			lines := duplicated[instance.file]
-			for line in instance.start_line ..= instance.end_line do lines[line] = true
-			duplicated[instance.file] = lines
+	for file in p.files do if file.class != .Test do for kind, i in file.lines {
+		if kind != .Code do continue
+		report.source_lines += 1
+		copied: for group in report.groups do for instance in group.instances {
+			if instance.file != file.path || i + 1 < instance.start_line || i + 1 > instance.end_line do continue
+			report.duplicated_lines += 1
+			break copied
 		}
 	}
-	for _, lines in duplicated do report.duplicated_lines += len(lines)
-	for file in p.files do if file.class != .Test do report.source_lines += file.source_lines
 	if report.source_lines > 0 {
 		report.percent = 100 * f64(report.duplicated_lines) / f64(report.source_lines)
 	}
