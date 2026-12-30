@@ -16,3 +16,7 @@ Thing :: struct {
 field :: proc(t: Thing) {
 	t.unimplemented()
 }
+
+elsewhere :: proc() {
+	when ODIN_OS == .Windows do unimplemented()
+}

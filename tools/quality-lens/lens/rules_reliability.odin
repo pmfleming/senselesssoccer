@@ -183,6 +183,8 @@ rule_unimplemented :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> 
 			if !is_call do continue
 			ident, is_ident := call.expr.derived.(^ast.Ident)
 			if !is_ident || (ident.name != "unimplemented" && ident.name != "unimplemented_contextless") do continue
+			// A procedure of the project may have the same name.
+			if callee := entity_at(file, ident.pos.offset); file.semantics != nil && (callee == nil || callee.pkg != "runtime") do continue
 			report(p, rule, out, file, i, "%s() stops the program here", ident.name)
 		}
 	}
