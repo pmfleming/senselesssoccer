@@ -5,6 +5,7 @@ import "core:hash"
 import "core:odin/ast"
 import "core:slice"
 import "core:strings"
+import "core:unicode"
 
 // A rule's facts come from the syntax tree alone, or also from the types and
 // names the compiler resolved. Without the latter a rule abstains.
@@ -146,16 +147,17 @@ finish_findings :: proc(findings: []Finding) {
 }
 
 // Numbers in a message are measurements and line references, which move
-// without the problem changing.
+// without the problem changing. Those inside a name are not.
 @(private = "file")
 stable_message :: proc(message: string) -> string {
 	b := strings.builder_make()
-	in_number := false
+	in_name, in_number := false, false
 	for c in message {
 		is_digit := c >= '0' && c <= '9'
-		if !is_digit do strings.write_rune(&b, c)
+		in_name = c == '_' || unicode.is_letter(c) || (in_name && is_digit)
+		if in_name || !is_digit do strings.write_rune(&b, c)
 		else if !in_number do strings.write_byte(&b, '#')
-		in_number = is_digit
+		in_number = is_digit && !in_name
 	}
 	return strings.to_string(b)
 }

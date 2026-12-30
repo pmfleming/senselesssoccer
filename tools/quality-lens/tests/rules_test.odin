@@ -122,4 +122,12 @@ fingerprints_ignore_moved_lines :: proc(t: ^testing.T) {
 	lens.finish_findings(b)
 	for i in 0 ..< len(a) do testing.expect_value(t, a[i].fingerprint, b[i].fingerprint)
 	testing.expect(t, a[1].fingerprint != a[2].fingerprint)
+
+	// Another procedure is another problem, even when only a digit differs.
+	c := []lens.Finding{{rule = "r", file = "f", message = "save1 is dropped"}, {rule = "r", file = "f", message = "save2 is dropped"}}
+	first := c[:1]
+	second := c[1:]
+	lens.finish_findings(first)
+	lens.finish_findings(second)
+	testing.expect(t, first[0].fingerprint != second[0].fingerprint)
 }
