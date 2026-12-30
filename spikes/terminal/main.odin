@@ -1,9 +1,8 @@
 package main
 
+import oplens "../../tools/performance-lens/probe"
 import "core:fmt"
-import "core:math"
 import "core:os"
-import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
@@ -18,7 +17,7 @@ HELP :: `senseless terminal spike: Liverpool v Manchester United
   P pause   V wide view   R renderer   C computer plays your side   F stats   Q quit
 
 Options: --demo  --wide  --speed 50|60|70|80 --mode octant|half|kitty  --minutes 3|5|7|10  --seed N
-         --bench FILE  --no-shm`
+         --bench FILE  --bench-sim STEPS  --no-shm`
 
 Options :: struct {
 	demo, no_shm, wide, mode_set: bool,
@@ -27,9 +26,14 @@ Options :: struct {
 	speed:   int, // simulation steps per second
 	seed:    u32,
 	bench:   string,
+	bench_sim: int, // steps
 }
 
 main :: proc() {
+	oplens.begin()
+	defer oplens.finish()
+	context.allocator = oplens.counted(context.allocator)
+	context.temp_allocator = oplens.counted_temp(context.temp_allocator)
 	o := Options{minutes = 3, speed = 60, seed = u32(time.now()._nsec / 1000)}
 	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
@@ -43,10 +47,12 @@ main :: proc() {
 		case "--minutes": o.minutes = strconv.parse_int(next) or_else 3; i += 1
 		case "--seed": o.seed = u32(strconv.parse_int(next) or_else 1); i += 1
 		case "--bench": o.bench = next; i += 1
+		case "--bench-sim": o.bench_sim = strconv.parse_int(next) or_else 0; i += 1
 		case: fmt.println(HELP); return
 		}
 	}
-	play(o)
+	if o.bench_sim > 0 do bench_simulation(o)
+	else do play(o)
 }
 
 RESTART_NAMES := [Restart]string{
@@ -140,11 +146,16 @@ play :: proc(o: Options) {
 run_loop :: proc(s: ^Session) {
 	next := time.tick_now()
 	for !s.t.quit && !stop_requested {
+		oplens.frame()
+		oplens.phase(.Wait)
 		next = wait_until(s.t, next, time.Second / time.Duration(s.o.speed))
+		oplens.phase(.Input)
 		handle_keys(s)
 		if !s.paused do step(s)
 		// Drop the frame if the terminal is behind.
-		if s.t.sent < len(s.t.out.buf) && !term_flush(s.t) || s.enc.mode == .Kitty && s.enc.shm && !picture_due(&s.enc) {
+		behind := s.t.sent < len(s.t.out.buf) && !term_flush(s.t) || s.enc.mode == .Kitty && s.enc.shm && !picture_due(&s.enc)
+		oplens.dropped(int(behind))
+		if behind {
 			s.dropped += 1
 			continue
 		}
@@ -190,6 +201,9 @@ handle_keys :: proc(s: ^Session) {
 }
 
 step :: proc(s: ^Session) {
+	oplens.phase(.Simulate)
+	defer oplens.phase(.Other)
+	oplens.steps(1)
 	t, g := s.t, s.g
 	g.teams[0].cpu, g.teams[1].cpu = s.human != 0, true
 	in_ := Input{stick(t.held), t.held[.Fire]}
@@ -203,6 +217,7 @@ step :: proc(s: ^Session) {
 }
 
 show_frame :: proc(s: ^Session) {
+	oplens.phase(.Draw)
 	start := time.tick_now()
 	out := &s.t.out
 	term_size(s.t)
@@ -212,6 +227,7 @@ show_frame :: proc(s: ^Session) {
 	}
 	frame_resize(&s.frame, s.pic.w, s.pic.h)
 	draw_game(&s.frame, s.g, s.human)
+	oplens.phase(.Encode)
 	strings.write_string(out, "\e[?2026h")
 	if s.enc.mode == .Kitty do encode_kitty(&s.enc, out, &s.frame, s.pic)
 	else do encode_cells(&s.enc, out, &s.frame, s.pic)
@@ -221,7 +237,10 @@ show_frame :: proc(s: ^Session) {
 	s.bytes += len(out.buf)
 	s.drawn += 1
 	s.work += time.tick_since(start)
+	oplens.phase(.Write)
+	oplens.output(len(out.buf))
 	term_flush(s.t)
+	oplens.phase(.Other)
 }
 
 update_stats :: proc(s: ^Session) {
@@ -234,24 +253,4 @@ update_stats :: proc(s: ^Session) {
 	if s.show_stats do s.stats = fmt.bprintf(s.stats_buf[:], "%s %dx%d px   %d fps   %d dropped   %.0f kB/frame   %.2f ms/frame", s.enc.mode, s.pic.w, s.pic.h, s.drawn, s.dropped, f64(s.bytes) / 1024 / f64(s.drawn), time.duration_milliseconds(s.work) / f64(s.drawn))
 	s.stat_at = time.tick_now()
 	s.drawn, s.dropped, s.bytes, s.work = 0, 0, 0, 0
-}
-
-// Frames as fast as the terminal takes them, each waited for.
-bench :: proc(s: ^Session) -> string {
-	ms: [500]f64
-	for &v in ms {
-		step(s)
-		start := time.tick_now()
-		show_frame(s)
-		for s.t.acks < s.drawn && time.tick_since(start) < 5 * time.Second {
-			term_wait(s.t, 5 * time.Millisecond)
-			term_flush(s.t)
-			term_read(s.t)
-		}
-		v = time.duration_milliseconds(time.tick_since(start))
-	}
-	n := f64(len(ms))
-	mean := math.sum(ms[:]) / n
-	slice.sort(ms[:])
-	return fmt.aprintf("%v %dx%d px in %dx%d cells: %.0f kB/frame, own work %.2f ms, round trip mean %.2f p50 %.2f p99 %.2f max %.2f ms => %.0f fps\n", s.enc.mode, s.pic.w, s.pic.h, s.t.cols, s.t.rows, f64(s.bytes) / 1024 / n, time.duration_milliseconds(s.work) / n, mean, ms[250], ms[495], ms[499], 1000 / mean)
 }

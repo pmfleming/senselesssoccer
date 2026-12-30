@@ -1,5 +1,6 @@
 package main
 
+import oplens "../../tools/performance-lens/probe"
 import "core:c"
 import "core:encoding/base64"
 import "core:fmt"
@@ -122,6 +123,7 @@ term_flush :: proc(t: ^Term) -> bool {
 	}
 	strings.builder_reset(&t.out)
 	t.sent = 0
+	oplens.delivered()
 	return true
 }
 
