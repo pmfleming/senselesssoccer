@@ -134,16 +134,16 @@ is_exported :: proc(entity: ^tf.Entity) -> bool {
 measure_coupling :: proc(p: ^Project, imports: []Import, uses: []File_Use, index: ^Usage_Index) -> (report: Coupling_Report) {
 	packages := make([]Package_Coupling, len(p.packages))
 	for pkg, i in p.packages {
-		inward, outward, external: Name_Set
+		inward, outward, external: map[string]bool
 		for item in imports {
 			if item.file.pkg == pkg {
-				if item.target == nil do name_set_add(&external, item.path)
-				else do name_set_add(&outward, item.target.path)
+				if item.target == nil do external[item.path] = true
+				else do outward[item.target.path] = true
 			} else if item.target == pkg {
-				name_set_add(&inward, item.file.pkg.path)
+				inward[item.file.pkg.path] = true
 			}
 		}
-		packages[i] = {pkg.path, pkg.name, pkg.program, len(pkg.files), name_set_sorted(&outward), name_set_sorted(&inward), name_set_sorted(&external), measure_reuse(len(outward.names), len(inward.names), pkg.program)}
+		packages[i] = {pkg.path, pkg.name, pkg.program, len(pkg.files), sorted_names(outward), sorted_names(inward), sorted_names(external), measure_reuse(len(outward), len(inward), pkg.program)}
 	}
 	report.packages = packages
 
@@ -151,13 +151,13 @@ measure_coupling :: proc(p: ^Project, imports: []Import, uses: []File_Use, index
 	report.cycles = cycles
 	files := make([]File_Coupling, len(p.files))
 	for file, i in p.files {
-		inward, outward: Name_Set
+		inward, outward: map[string]bool
 		for use in uses {
-			if use.from == file do name_set_add(&outward, use.to.path)
+			if use.from == file do outward[use.to.path] = true
 			// A test that uses a file does not make the file more useful to the program.
-			if use.to == file && (use.from.class != .Test || file.class == .Test) do name_set_add(&inward, use.from.path)
+			if use.to == file && (use.from.class != .Test || file.class == .Test) do inward[use.from.path] = true
 		}
-		files[i] = {file = file.path, known = file.semantics != nil, uses = name_set_sorted(&outward), used_by = name_set_sorted(&inward)}
+		files[i] = {file = file.path, known = file.semantics != nil, uses = sorted_names(outward), used_by = sorted_names(inward)}
 		for cycle in cycles do if slice.contains(cycle, file.path) do files[i].in_cycle = true
 	}
 	measure_interfaces(p, index, uses, files)
@@ -167,19 +167,9 @@ measure_coupling :: proc(p: ^Project, imports: []Import, uses: []File_Use, index
 }
 
 @(private = "file")
-Name_Set :: struct {
-	names: map[string]bool,
-}
-
-@(private = "file")
-name_set_add :: proc(set: ^Name_Set, name: string) {
-	set.names[name] = true
-}
-
-@(private = "file")
-name_set_sorted :: proc(set: ^Name_Set) -> []string {
+sorted_names :: proc(set: map[string]bool) -> []string {
 	names := make([dynamic]string)
-	for name in set.names do append(&names, name)
+	for name in set do append(&names, name)
 	slice.sort(names[:])
 	return names[:]
 }
