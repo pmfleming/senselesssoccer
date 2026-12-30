@@ -34,8 +34,12 @@ main :: proc() {
 	// An image that only a terminal can remove.
 	name := fmt.ctprintf("/oplens-fixture-%d", posix.getpid())
 	fd := posix.shm_open(name, {.RDWR, .CREAT, .EXCL}, {.IRUSR, .IWUSR})
+	pixel := os.get_env("PIXEL", context.allocator)
+	posix.write(fd, raw_data(pixel), len(pixel))
 	posix.close(fd)
-	send(tty, fmt.tprintf("\e_Ga=T,t=s,i=1,s=1,v=1,f=24;%s\e\\", base64.encode(transmute([]u8)string(name), allocator = context.temp_allocator)))
+	send(tty, fmt.tprintf("\e[?2026h\e_Ga=T,t=s,i=1,s=1,v=1,f=24;%s\e\\\e[?2026l", base64.encode(transmute([]u8)string(name), allocator = context.temp_allocator)))
+
+	defer send(tty, "\e[?2026l")
 
 	on, shown, answered := false, false, false
 	due := 0

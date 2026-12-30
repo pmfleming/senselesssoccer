@@ -57,7 +57,11 @@ check "a gate that was not selected" 4 "PARTIAL" measure steady "{scenario: 'ste
 check "a misspelt setting" 1 "unknown setting" measure steady "{scenario: 'steady', metric: 'heap.allocs', maximum: 0}"
 
 check "a terminal program, counted" 0 "[pass] p" measure terminal \
-	"{scenario: 'terminal', metric: 'pty.frames', min: 300, max: 300}, {scenario: 'terminal', metric: 'output.max_bytes', max: 28, min: 28}, {scenario: 'terminal', metric: 'pty.shared_images', min: 1}"
+	"{scenario: 'terminal', metric: 'pty.frames', min: 301, max: 301}, {scenario: 'terminal', metric: 'output.max_bytes', max: 28, min: 28}, {scenario: 'terminal', metric: 'pty.shared_images', min: 1}"
+# The image has another name in every launch, and "?2026l" comes once more at the end.
+check "the same output" 0 "[pass] p" measure terminal "{scenario: 'terminal', metric: 'digest', equals: '9c7dcc6498c0b5c1'}"
+check "another picture" 2 "result changed" measure repainted "{scenario: 'repainted', metric: 'digest', equals: '9c7dcc6498c0b5c1'}"
+check "no output to compare" 4 "reported no digest" measure wordless "{scenario: 'wordless', metric: 'digest', equals: 'cbf29ce484222325'}"
 # The fixture draws every 10 ms, so an answer takes 0 to 10 ms, or 30 more. The limits
 # are five standard deviations of the median wide, so chance does not break them.
 check "a quick answer to input" 0 "[pass] p" measure quick "{scenario: 'quick', metric: 'latency.p50_ms', min: 1, max: 9}"

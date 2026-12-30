@@ -65,7 +65,7 @@ launch :: proc(c: Config, id: string, s: Scenario, program, run_dir: string, n: 
 	case .Pty, .Latency:
 		screen: Screen
 		screen, l.problem = run_pty(s, program, c.root, dir, env, &l)
-		output_digest = fmt.aprintf("%016x", screen.hash)
+		if len(screen.frame_bytes) > 0 do output_digest = fmt.aprintf("%016x", screen.hash)
 	case .Terminal:
 		l.problem = run_in_terminal(c, s, slice.concatenate([][]string{{program}, s.command[1:]}), dir, env)
 	case .Replay: l.problem = run_replay(c, s, program, dir, env, &l)

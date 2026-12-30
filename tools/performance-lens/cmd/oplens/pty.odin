@@ -12,7 +12,7 @@ TIOCSWINSZ :: 0x5414
 O_NOCTTY_RDWR :: posix.O_Flags{.RDWR, .NOCTTY, .CLOEXEC}
 
 run_pty :: proc(s: Scenario, program, root, dir: string, env: map[string]string, l: ^Launch, keep := false) -> (screen: Screen, problem: string) {
-	screen = {cols = s.cols, rows = s.rows, cell_w = s.cell_w, cell_h = s.cell_h, hash = 0xcbf29ce484222325, keep = keep}
+	screen = {cols = s.cols, rows = s.rows, cell_w = s.cell_w, cell_h = s.cell_h, hash = FNV_START, hash_images = s.digest == .Output, keep = keep}
 
 	master := posix.posix_openpt(O_NOCTTY_RDWR + {.NONBLOCK})
 	if master < 0 || posix.grantpt(master) != .OK || posix.unlockpt(master) != .OK do return screen, "cannot open a pseudo-terminal"
