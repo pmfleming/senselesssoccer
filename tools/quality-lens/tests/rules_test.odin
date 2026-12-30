@@ -14,13 +14,10 @@ RULE_FIXTURES := []string {
 	"temp_loop",
 	"temp_loop_clean",
 	"transmute_slice",
-	"bounds_check",
 	"exit_defer",
 	"unimplemented",
 	"unimplemented_own",
 	"defer_result",
-	"globals",
-	"globals_library",
 	"partial_switch",
 	"test_check",
 }

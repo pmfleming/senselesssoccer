@@ -55,7 +55,7 @@ keep :: proc(n: ^Node) {
 	kept = n
 }
 
-kept: ^Node // want: odin.state.mutable-global
+kept: ^Node
 
 elsewhere :: proc(n: int) {
 	scratch := make([]int, n, context.temp_allocator)

@@ -30,21 +30,6 @@ rule_transmute_slice :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -
 	return
 }
 
-rule_bounds_check_disabled :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
-	for file in p.files {
-		if !rule_covers(rule, file) do continue
-		for node, i in file.tree {
-			lit, is_proc := node.node.derived.(^ast.Proc_Lit)
-			if is_proc && lit.body != nil && .No_Bounds_Check in lit.tags {
-				report(p, rule, out, file, i, "the whole procedure runs without bounds checks")
-			} else if .No_Bounds_Check in node.node.state_flags {
-				report(p, rule, out, file, i, "this code runs without bounds checks")
-			}
-		}
-	}
-	return
-}
-
 rule_needless_partial :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
 	for file in p.files {
 		if !rule_covers(rule, file) do continue

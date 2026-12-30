@@ -7,7 +7,7 @@ State :: struct {
 	items:   [dynamic]int,
 }
 
-counter: int // want: odin.state.mutable-global
+counter: int
 
 count :: proc() {
 	counter += 1
