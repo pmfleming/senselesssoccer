@@ -53,6 +53,7 @@ state: struct {
 	awaiting_at: i64, // when that frame's work started
 	hash:        u64,
 	hashed:      bool,
+	tells_dropped: bool,
 	heap, temp:  Counter,
 	notes:       strings.Builder,
 }
@@ -236,6 +237,7 @@ _finish :: proc() {
 			fmt.sbprintf(&b, "site\t%s\t%d\t%d\t%s\t%d\t%s\n", kind, s.allocs, s.bytes, "(other places)" if n == MAX_SITES - 1 else s.loc.file_path, s.loc.line, s.loc.procedure)
 		}
 	}
+	if state.tells_dropped do strings.write_string(&b, "counted\tdropped\n")
 	if state.hashed do fmt.sbprintf(&b, "digest\t%016x\n", state.hash)
 	// Without this line the log is incomplete and will not be used.
 	fmt.sbprintf(&b, "end\t%d\t%d\n", state.count, state.lost)

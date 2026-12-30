@@ -74,7 +74,9 @@ when ENABLED {
 	}
 	phase :: proc "contextless" (p: Phase) { _phase(p) }
 	steps :: proc "contextless" (n: int) { if state.on do state.current.steps += i64(n) }
-	dropped :: proc "contextless" (n: int) { if state.on do state.current.dropped += i64(n) }
+	// Frames that were not drawn. Also call it with 0: a program that never calls it has not
+	// said that none were.
+	dropped :: proc "contextless" (n: int) { if state.on { state.current.dropped += i64(n); state.tells_dropped = true } }
 
 	// Call when a frame's output is complete, before writing it.
 	output :: proc "contextless" (bytes: int) { _output(bytes) }

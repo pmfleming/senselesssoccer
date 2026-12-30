@@ -48,6 +48,7 @@ frames_become_metrics :: proc(t: ^testing.T) {
 	expect(t, m["steps.catch_up"], 2)
 	expect(t, "phase.encode.p50_ms" in m, false)
 	expect(t, "temp.p50_bytes" in m, false) // never counted
+	expect(t, "frames.dropped" in m, false)
 	expect(t, "phase.draw.p99_ms" in m, true)
 	for name in m do testing.expectf(t, is_metric(name), "%s cannot be given a limit", name)
 

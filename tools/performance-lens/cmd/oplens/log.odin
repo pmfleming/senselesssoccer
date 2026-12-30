@@ -21,7 +21,7 @@ Log :: struct {
 	frames: []probe.Frame,
 	notes:  map[string]string,
 	sites:  []Site,
-	counted: map[string]bool, // "heap" and "temp", if the program had them counted
+	counted: map[string]bool, // "heap", "temp" and "dropped", if the program had them counted
 	digest: string,
 	cost_ns: i64, // what the probes themselves add to a frame
 	run_delay_ns: i64, // time the process was ready to run but had no processor
@@ -180,7 +180,7 @@ measure_frames :: proc(log: Log, warmup: int, deadline_ms: f64) -> (m: map[strin
 	add_spread(&m, "output", "_bytes", output[:])
 	if log.counted["temp"] do add_spread(&m, "temp", "_bytes", temp[:])
 	m["frames.late"] = f64(late)
-	m["frames.dropped"] = f64(total.dropped)
+	if log.counted["dropped"] do m["frames.dropped"] = f64(total.dropped)
 	m["steps.catch_up"] = f64(catch_up)
 	if log.counted["heap"] {
 		m["heap.allocs"] = f64(total.heap_allocs)
@@ -226,6 +226,7 @@ why_missing :: proc(metric: string) -> string {
 	case strings.contains(metric, ".p95"): return "not measured (a p95 needs 100 values)"
 	case strings.has_prefix(metric, "heap."): return "not measured: the program does not use oplens.counted"
 	case strings.has_prefix(metric, "delivery.") || strings.has_prefix(metric, "frames.missed"): return "not measured: the program did not say of all output when it was delivered"
+	case metric == "frames.dropped": return "not measured: the program never calls oplens.dropped"
 	case strings.has_prefix(metric, "temp."): return "not measured: the program does not use oplens.counted_temp"
 	}
 	return "not measured"

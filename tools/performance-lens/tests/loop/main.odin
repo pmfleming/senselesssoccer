@@ -39,6 +39,7 @@ main :: proc() {
 		spin(us * 20 if slow_every > 0 && i % slow_every == slow_every - 1 else us)
 		if alloc_every > 0 && i % alloc_every == 0 do free(new([100]u8))
 		_ = make([]u8, 10, context.temp_allocator)
+		if os.get_env("UNCOUNTED", context.temp_allocator) == "" do oplens.dropped(0)
 		oplens.phase(.Write)
 		oplens.output(1000)
 		oplens.delivered()
