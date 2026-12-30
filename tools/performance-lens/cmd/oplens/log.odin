@@ -200,6 +200,25 @@ measure_frames :: proc(log: Log, warmup: int, deadline_ms: f64) -> (m: map[strin
 	return m, ""
 }
 
+// Every name that a metric can have.
+is_metric :: proc(name: string) -> bool {
+	SINGLE :: []string {
+		"frames.count", "frames.missed", "frames.missed_preempted", "frames.late", "frames.dropped", "steps.catch_up",
+		"heap.allocs", "heap.bytes", "heap.frames", "heap.most_per_frame",
+		"os.preempted", "os.faults_per_frame", "os.run_delay_ms", "probe.cost_ms",
+		"sim.steps", "sim.ticks_per_second", "sim.ns_per_tick", "pty.bytes", "pty.frames", "pty.shared_images",
+	}
+	if slice.contains(SINGLE, name) do return true
+	SPREAD :: [][2]string{{"work", "_ms"}, {"delivery", "_ms"}, {"interval", "_ms"}, {"latency", "_ms"}, {"output", "_bytes"}, {"temp", "_bytes"}, {"pty.frame", "_bytes"}}
+	dot := strings.last_index_byte(name, '.')
+	if dot < 0 do return false
+	quantity, unit := name[:dot], ""
+	for s in SPREAD do if s[0] == quantity do unit = s[1]
+	for p in probe.Phase do if strings.has_prefix(quantity, "phase.") && quantity[len("phase."):] == phase_name(p) do unit = "_ms"
+	for at in ([]string{"p50", "p95", "p99", "max"}) do if unit != "" && name[dot + 1:] == fmt.tprintf("%s%s", at, unit) do return true
+	return false
+}
+
 // The likely reason why a metric is missing.
 why_missing :: proc(metric: string) -> string {
 	switch {

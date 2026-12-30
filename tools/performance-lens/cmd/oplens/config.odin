@@ -6,6 +6,7 @@ import "core:math"
 import "core:os"
 import "core:path/filepath"
 import "core:reflect"
+import "core:slice"
 import "core:strings"
 
 // The configuration is JSON5, so it may contain comments.
@@ -77,8 +78,8 @@ Config :: struct {
 	promises:     []Promise,
 }
 
-// json.unmarshal ignores keys it does not know. A misspelt budget must not
-// quietly disappear.
+// json.unmarshal ignores keys and names of an enum that it does not know. A
+// misspelt budget must not quietly disappear.
 unknown_key :: proc(v: json.Value, type: ^reflect.Type_Info, path: string) -> string {
 	ti := reflect.type_info_base(type)
 	#partial switch value in v {
@@ -93,6 +94,8 @@ unknown_key :: proc(v: json.Value, type: ^reflect.Type_Info, path: string) -> st
 		case reflect.Type_Info_Map:
 			for key, child in value do if bad := unknown_key(child, info.value, fmt.tprintf("%s.%s", path, key)); bad != "" do return bad
 		}
+	case json.String:
+		if info, is_enum := ti.variant.(reflect.Type_Info_Enum); is_enum && !slice.contains(info.names, value) do return fmt.tprintf("%s: %q, expected one of %s", path, value, strings.join(info.names, ", ", context.temp_allocator))
 	case json.Array:
 		if info, ok := ti.variant.(reflect.Type_Info_Slice); ok {
 			for child, i in value do if bad := unknown_key(child, info.elem, fmt.tprintf("%s[%d]", path, i)); bad != "" do return bad
@@ -140,14 +143,16 @@ parse_config :: proc(text: []u8) -> (c: Config, problem: string) {
 	for p in c.promises {
 		if p.id == "" || seen[p.id] do return c, fmt.tprintf("promise id %q is empty or used twice", p.id)
 		seen[p.id] = true
-		if len(p.gates) == 0 do return c, fmt.tprintf("promise %s has no gates", p.id)
+		decides := false
 		for g in p.gates {
+			decides ||= !g.optional
 			low, high := g.min.? or_else min(f64), g.max.? or_else max(f64)
 			if !is_finite(low) || !is_finite(high) || low > high do return c, fmt.tprintf("gate %s %s has limits that nothing or everything meets", g.scenario, g.metric)
 			if g.scenario not_in c.scenarios do return c, fmt.tprintf("promise %s names an unknown scenario %q", p.id, g.scenario)
-			if g.metric == "" do return c, fmt.tprintf("a gate of promise %s has no metric", p.id)
+			if g.metric != "digest" && !is_metric(g.metric) do return c, fmt.tprintf("promise %s: there is no metric %q", p.id, g.metric)
 			if g.metric != "digest" && g.max == nil && g.min == nil do return c, fmt.tprintf("gate %s %s has neither max nor min", g.scenario, g.metric)
 		}
+		if !decides do return c, fmt.tprintf("promise %s has no gate that decides it", p.id)
 	}
 	return c, ""
 }

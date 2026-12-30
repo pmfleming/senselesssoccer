@@ -49,6 +49,7 @@ frames_become_metrics :: proc(t: ^testing.T) {
 	expect(t, "phase.encode.p50_ms" in m, false)
 	expect(t, "temp.p50_bytes" in m, false) // never counted
 	expect(t, "phase.draw.p99_ms" in m, true)
+	for name in m do testing.expectf(t, is_metric(name), "%s cannot be given a limit", name)
 
 	log.frames[800].output = 10 // and never delivered
 	m, _ = measure_frames(log, 100, 20)
@@ -168,10 +169,11 @@ configuration_mistakes_are_reported :: proc(t: ^testing.T) {
 	expect(t, c.scenarios["s"].launches, 5)
 	expect(t, c.scenarios["s"].kind, Kind.Pty)
 	expect(t, c.promises[0].gates[0].max.? or_else 0, 10)
-	for mistake in ([][3]string{{", launchs: 3", "s", ", max: 10"}, {"", "other", ", max: 10"}, {"", "s", ""}, {"", "s", ", maximum: 10"}, {"", "s", ", max: NaN"}, {"", "s", ", min: 3, max: 2"}}) {
+	for mistake in ([][3]string{{", launchs: 3", "s", ", max: 10"}, {"", "other", ", max: 10"}, {"", "s", ""}, {"", "s", ", maximum: 10"}, {"", "s", ", max: NaN"}, {"", "s", ", min: 3, max: 2"}, {"", "s", ", max: 10, optional: true"}, {`, digest: "output"`, "s", ", max: 10"}}) {
 		_, p := parse_config(fill(mistake))
 		testing.expectf(t, p != "", "accepted %v", mistake)
 	}
+	for name in ([]string{"work.p99", "work.p90_ms", "phase.drew.p50_ms", "phase.p50_ms", "latency.p95_bytes", "heap", ""}) do testing.expectf(t, !is_metric(name), "%q is no metric", name)
 }
 
 @(test)
