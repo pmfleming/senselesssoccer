@@ -66,6 +66,8 @@ check "a terminal program, counted" 0 "[pass] p" measure terminal \
 check "the same output" 0 "[pass] p" measure terminal "{scenario: 'terminal', metric: 'digest', equals: '9c7dcc6498c0b5c1'}"
 check "another picture" 2 "result changed" measure repainted "{scenario: 'repainted', metric: 'digest', equals: '9c7dcc6498c0b5c1'}"
 check "no output to compare" 4 "reported no digest" measure wordless "{scenario: 'wordless', metric: 'digest', equals: 'cbf29ce484222325'}"
+# A frame is 28 bytes, drawn every 10 ms and read in 28.
+check "a terminal that reads slowly" 0 "[pass] p" measure crawling "{scenario: 'crawling', metric: 'pty.interval.p50_ms', min: 26, max: 30}"
 # The fixture draws every 10 ms, so an answer takes 0 to 10 ms, or 30 more. The limits
 # are five standard deviations of the median wide, so chance does not break them.
 check "a quick answer to input" 0 "[pass] p" measure quick "{scenario: 'quick', metric: 'latency.p50_ms', min: 1, max: 9}"

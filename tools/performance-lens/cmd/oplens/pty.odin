@@ -54,7 +54,13 @@ run_pty :: proc(s: Scenario, program, root, dir: string, env: map[string]string,
 		}
 		fd := posix.pollfd{fd = master, events = {.IN}}
 		posix.poll(&fd, 1, 1)
-		n := posix.read(master, raw_data(buffer), uint(len(buffer)))
+		room := len(buffer)
+		if s.read_bytes_per_ms > 0 {
+			// The program feels it as with a real terminal: once the kernel's buffer is full, its writes wait.
+			room = min(room, int(time.duration_milliseconds(time.tick_since(begun)) * f64(s.read_bytes_per_ms)) - screen.total)
+			if room <= 0 { time.sleep(time.Millisecond); continue }
+		}
+		n := posix.read(master, raw_data(buffer), uint(room))
 		if n > 0 {
 			screen_feed(&screen, buffer[:n], time.tick_now(), fingers_frame, &fingers)
 		} else if poll_process(&p) do break // all output was read before the end

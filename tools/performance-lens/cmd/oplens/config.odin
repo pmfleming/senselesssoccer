@@ -36,6 +36,7 @@ Scenario :: struct {
 	cell_w, cell_h: int, // 8 x 16
 	run_ms:        int, // after this long, send `quit`; 0: the program ends by itself
 	quit:          string,
+	read_bytes_per_ms: int, // Pty and Latency: how fast the simulated terminal reads; 0: at once
 
 	// Latency: `send` makes `expect` appear in the output, `reset` removes it.
 	send, expect, reset: string,
@@ -135,7 +136,7 @@ parse_config :: proc(text: []u8) -> (c: Config, problem: string) {
 		if s.samples == 0 do s.samples = 100
 		if s.deadline_ms == 0 do s.deadline_ms = c.deadline_ms
 		if s.interval_ms == 0 do s.interval_ms = s.deadline_ms
-		if !is_finite(s.deadline_ms) || !is_finite(s.interval_ms) || s.deadline_ms < 0 || s.interval_ms < 0 || s.launches < 0 || s.warmup_frames < 0 || s.timeout_ms < 0 || s.run_ms < 0 do return c, fmt.tprintf("scenario %s has a negative or endless number", id)
+		if !is_finite(s.deadline_ms) || !is_finite(s.interval_ms) || s.deadline_ms < 0 || s.interval_ms < 0 || s.launches < 0 || s.warmup_frames < 0 || s.timeout_ms < 0 || s.run_ms < 0 || s.read_bytes_per_ms < 0 do return c, fmt.tprintf("scenario %s has a negative or endless number", id)
 		if s.run_ms > 0 && s.run_ms >= s.timeout_ms do return c, fmt.tprintf("scenario %s: run_ms must be below timeout_ms", id)
 		if s.kind == .Latency && (s.send == "" || s.expect == "" || s.reset == "") do return c, fmt.tprintf("scenario %s needs send, expect and reset", id)
 	}
