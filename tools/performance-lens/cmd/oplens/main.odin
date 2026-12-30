@@ -11,8 +11,10 @@ HELP :: `oplens: speed review for interactive Odin programs
 
   oplens measure --config FILE [--scenario NAME]... [--out DIR] [--all]
       Launch the scenarios, keep the evidence, judge the promises.
-  oplens check RUN_DIR --config FILE [--all]
+  oplens check RUN_DIR --config FILE [--against OLD_RUN_DIR] [--all]
       Judge evidence that was collected earlier against the configuration.
+      With --against, also say which limited metrics moved since an older run;
+      if one got worse, a kept promise ends with exit code 2 all the same.
   oplens bridge --config FILE --scenario NAME [--exe FILE]
       Measure once and report to rplens, which compares two builds.
   oplens doctor --config FILE
@@ -34,7 +36,7 @@ fatal :: proc(text: string, args: ..any) -> ! {
 }
 
 Options :: struct {
-	config, out, exe: string,
+	config, out, exe, against: string,
 	scenarios:   [dynamic]string,
 	all:         bool,
 	rest:        [dynamic]string,
@@ -51,6 +53,7 @@ parse_options :: proc(args: []string) -> (o: Options) {
 		case "--config": o.config = value(args, &i)
 		case "--exe": o.exe = value(args, &i)
 		case "--out": o.out = value(args, &i)
+		case "--against": o.against = value(args, &i)
 		case "--scenario": append(&o.scenarios, value(args, &i))
 		case "--all": o.all = true
 		case:
@@ -92,21 +95,27 @@ command_measure :: proc(o: Options) -> int {
 	return exit_code(e.promises)
 }
 
+read_evidence :: proc(dir: string) -> (e: Evidence) {
+	text, err := os.read_entire_file(fmt.tprintf("%s/evidence.json", dir), context.allocator)
+	if err != nil do fatal("cannot read the evidence: %v", err)
+	if uerr := json.unmarshal(text, &e); uerr != nil do fatal("cannot understand the evidence: %v", uerr)
+	if e.schema != EVIDENCE_SCHEMA do fatal("evidence schema %d, expected %d", e.schema, EVIDENCE_SCHEMA)
+	return
+}
+
 command_check :: proc(o: Options) -> int {
 	if len(o.rest) != 1 do fatal("check needs the directory of one run")
 	c := must_load(o)
-	text, err := os.read_entire_file(fmt.tprintf("%s/evidence.json", o.rest[0]), context.allocator)
-	if err != nil do fatal("cannot read the evidence: %v", err)
-	e: Evidence
-	if uerr := json.unmarshal(text, &e); uerr != nil do fatal("cannot understand the evidence: %v", uerr)
-	if e.schema != EVIDENCE_SCHEMA do fatal("evidence schema %d, expected %d", e.schema, EVIDENCE_SCHEMA)
+	e := read_evidence(o.rest[0])
 	for id, &r in e.results {
 		s, known := c.scenarios[id]
 		if known && r.settings != settings_hash(s) do r.not_run = "the scenario was measured with other settings, so measure it again"
 	}
 	e.promises = judge(c, e.results)
 	report(e, o.all)
-	return exit_code(e.promises)
+	code := exit_code(e.promises)
+	if o.against != "" && report_drift(c, read_evidence(o.against), e) && code == 0 do code = 2
+	return code
 }
 
 command_doctor :: proc(o: Options) -> int {

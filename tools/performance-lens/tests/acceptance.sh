@@ -96,6 +96,14 @@ other=$(promise "{scenario: 'steady', metric: 'heap.allocs', max: 0}")
 sed -i 's/"700", "50"\]/"700", "50", "1"]/' "$other"
 check "judging evidence of another command" 4 "measured with other settings" build/oplens check "$work/kept" --config "$other"
 
+check "no drift from itself" 0 "nothing moved" build/oplens check "$work/kept" --config "$kept" --against "$work/kept"
+mkdir "$work/heavier"
+sed 's/"heap.allocs": 0/"heap.allocs": 7/' "$work/kept/evidence.json" >"$work/heavier/evidence.json"
+grep -q '"heap.allocs": 7' "$work/heavier/evidence.json" || echo "FAIL  the evidence is written in another way" >"$work/result.sed"
+check "drift for the better" 0 "better  steady heap.allocs  7 -> 0" build/oplens check "$work/kept" --config "$kept" --against "$work/heavier"
+roomy=$(promise "{scenario: 'steady', metric: 'heap.allocs', max: 9}")
+check "drift for the worse" 2 "WORSE   steady heap.allocs  0 -> 7" build/oplens check "$work/heavier" --config "$roomy" --against "$work/kept"
+
 mkdir "$work/probes"
 check "a report to rplens" 0 "$digest" env RPLENS_PROBE_DIR="$work/probes" build/oplens bridge --config "$kept" --scenario steady
 check "a comparison without a digest" 1 "declares no digest" env RPLENS_PROBE_DIR="$work/probes" build/oplens bridge --config "$kept" --scenario slow

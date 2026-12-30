@@ -205,3 +205,33 @@ rplens_receives_a_complete_stream :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(lines[2], `"value":1.5`) && strings.contains(lines[2], `"unit":"ms"`))
 	testing.expect(t, strings.contains(lines[3], `"event_count":3`) && strings.contains(lines[3], sha256(transmute([]u8)string("abc"))))
 }
+
+@(test)
+drift_is_more_than_spread :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	drift :: proc(metric: string, before, after: []f64, least := false) -> (moved, worse: bool) {
+		g := Gate{scenario = "s", metric = metric, max = 0}
+		if least do g.max, g.min = nil, 0
+		c := Config{promises = {{id = "p", gates = {g}}}}
+		old, new: map[string]Result
+		old["s"], new["s"] = launches(metric, ..before), launches(metric, ..after)
+		drifts, unknown := find_drift(c, old, new)
+		if len(unknown) > 0 || len(drifts) == 0 do return
+		return true, drifts[0].worse
+	}
+	Case :: struct { metric: string, before, after: []f64, least, moved, worse: bool }
+	for c in ([]Case{
+		{"work.p99_ms", {1, 1.1, 1.2}, {1.15, 1.3, 1.4}, false, false, false}, // overlap
+		{"work.p99_ms", {1, 1.1, 1.2}, {1.3, 1.4, 1.5}, false, true, true},
+		{"work.p99_ms", {1.3, 1.4, 1.5}, {1, 1.1, 1.2}, false, true, false},
+		{"work.p99_ms", {1, 1, 1}, {1.01, 1.01, 1.01}, false, false, false}, // too little to matter
+		{"work.p99_ms", {1, 1}, {2, 2}, false, false, false}, // too few launches
+		{"heap.allocs", {0}, {1}, false, true, true},
+		{"sim.ticks_per_second", {100, 101, 102}, {50, 51, 52}, true, true, true},
+	}) {
+		moved, worse := drift(c.metric, c.before, c.after, c.least)
+		testing.expectf(t, moved == c.moved && worse == c.worse, "%v: %v %v", c, moved, worse)
+	}
+	expect(t, incomparable({cpu = "a"}, {cpu = "a"}), "")
+	testing.expect(t, incomparable({cpu = "a", governor = "x"}, {cpu = "a", governor = "y"}) != "")
+}
