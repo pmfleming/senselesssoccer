@@ -2,8 +2,7 @@
 // allowed. Paths are relative to `root`, which is relative to this file.
 //
 // Build the measured program first, from the top of the repository:
-//   odin build spikes/terminal -o:speed -define:OPLENS=true \
-//     -collection:lens=tools/performance-lens -out:build/terminal-lens
+//   odin build spikes/terminal -o:speed -define:OPLENS=true -out:build/terminal-lens
 {
 	schema: 1,
 	project: "senselesssoccer",
@@ -105,9 +104,8 @@
 		{
 			id: "same_match", says: "Faster code plays the same match",
 			gates: [
-				// Fill in the value this gate reports, and change it only together
-				// with a deliberate change to the simulation.
-				{scenario: "simulation", metric: "digest", equals: ""},
+				// Change it only together with a deliberate change to the simulation.
+				{scenario: "simulation", metric: "digest", equals: "4054d25e0403b82d"},
 				{scenario: "simulation", metric: "sim.ticks_per_second", min: 100000, why: "2000 times real time, so that 60 matches can be tested in seconds"},
 			],
 		},

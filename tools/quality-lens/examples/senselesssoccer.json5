@@ -6,6 +6,7 @@
 	output_dir: "../build/senselesssoccer",
 	packages: ["spikes/terminal"],
 
+	debug_files: ["**/bench.odin"], // speed measurements
 	coverage: {mode: "required"},
 
 	gates: {
