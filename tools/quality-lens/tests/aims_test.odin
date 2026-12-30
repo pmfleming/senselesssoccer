@@ -44,7 +44,7 @@ four_aims_of_a_project :: proc(t: ^testing.T) {
 	for escape in m.escapes do append(&escapes, fmt.aprintf("%s:%d %s", escape.file, escape.line, escape.kind))
 	expect_same(t, unused[:], marked(project, "// is: "))
 	expect_same(t, escapes[:], marked(project, "// escape: "))
-	testing.expect_value(t, m.usage.undecided, 6) // World._pad, Kind.One, Kind.Two and what Colour and Place hold
+	testing.expect_value(t, m.usage.undecided, 8) // World._pad, Kind.One, Kind.Two and what Colour and Place hold
 
 	expect_same(t, lens.idle_patterns(project), {`debug_files "tols.odin"`})
 

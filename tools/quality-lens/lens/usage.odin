@@ -18,6 +18,7 @@ Declaration :: struct {
 	settled:    bool, // it has a use that no identifier shows, so nothing is claimed about it
 	used_by:    [dynamic]^Declaration,
 	members:    int, // fields of a type
+	type:       string, // of a field, as the compiler writes it
 	written_by: int, // how often it is only written
 	reach:      bit_set[Reach],
 }
@@ -39,6 +40,7 @@ Usage_Index :: struct {
 	uses:         [dynamic]Declaration_Use,
 	by_key:       map[Decl_Key]^Declaration,
 	groups:       map[[2]string]^Declaration, // procedure groups by package directory and name
+	aliases:      map[string][dynamic]^Declaration, // `name :: other_name`, which the compiler shows as a use of the other
 	unseen:       map[string]bool, // names spelled in code the compiler skipped
 }
 
@@ -121,6 +123,12 @@ collect_declaration :: proc(index: ^Usage_Index, file: ^Source_File, at: int, de
 		if is_test do d.class = .Test
 		d.root = entry || public || (ident.name == "main" && d.kind == "procedure")
 		if d.kind == "group" do index.groups[{file.pkg.fullpath, d.name}] = d
+		if d.kind == "constant" && value != nil do #partial switch _ in ast.unparen_expr(value).derived {
+		case ^ast.Ident, ^ast.Selector_Expr:
+			same := index.aliases[d.name]
+			append(&same, d)
+			index.aliases[d.name] = same
+		}
 		if d.kind == "type" || d.kind == "variable" do collect_members(index, d, public)
 	}
 }
@@ -165,6 +173,7 @@ collect_members :: proc(index: ^Usage_Index, parent: ^Declaration, public: bool)
 		member := add_declaration(index, parent.file, at, ident, strings.concatenate({parent.name, ".", ident.name}), kind)
 		member.parent, member.class = parent, parent.class
 		parent.members += 1
+		if parent.file.semantics != nil do member.type = entity_type(parent.file, entity_at(parent.file, ident.pos.offset))
 		member.settled = settled || strings.has_prefix(ident.name, "_")
 	}
 	for i in parent.index ..< file.tree[parent.index].end {
@@ -201,6 +210,10 @@ collect_uses :: proc(index: ^Usage_Index, file: ^Source_File) {
 		offset := ident.pos.offset
 		if is_inactive(file, offset) do index.unseen[ident.name] = true
 		if index.by_key[{file.fullpath, offset}] != nil do continue
+		for alias in index.aliases[ident.name] do if alias != from {
+			append(&index.uses, Declaration_Use{file, from, alias})
+			append(&alias.used_by, from)
+		}
 		for use in entities_at(file, offset) {
 			entity := &file.semantics.data.entities[use.entity]
 			key := entity_key(file, entity) or_continue
@@ -247,6 +260,17 @@ settle_indirect_uses :: proc(index: ^Usage_Index, file: ^Source_File, at: int) {
 		if name == "" do return
 		for d in index.declarations do if d.parent != nil && d.parent.name == name && (kind == "" || d.kind == kind) do d.settled = true
 	}
+	// What is printed or encoded is read with everything it holds.
+	settle_whole :: proc(index: ^Usage_Index, type: string, seen: ^map[string]bool) {
+		for name in strings.fields_proc(type, proc(r: rune) -> bool { return !(r == '_' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z') }) {
+			if seen[name] do continue
+			seen[name] = true
+			for d in index.declarations do if d.parent != nil && d.parent.name == name {
+				d.settled = true
+				settle_whole(index, d.type, seen)
+			}
+		}
+	}
 	settle_types :: proc(index: ^Usage_Index, file: ^Source_File, expr: ^ast.Expr) {
 		if expr == nil do return
 		if ident, is_ident := ast.unparen_expr(expr).derived.(^ast.Ident); is_ident {
@@ -275,7 +299,8 @@ settle_indirect_uses :: proc(index: ^Usage_Index, file: ^Source_File, at: int) {
 		for argument in n.args {
 			settle_types(index, file, argument)
 			if !reads_whole do continue
-			settle(index, expr_type(file, argument), "")
+			seen: map[string]bool
+			settle_whole(index, expr_type(file, argument), &seen)
 			if literal, is_literal := argument.derived.(^ast.Comp_Lit); is_literal do settle_types(index, file, literal.type)
 		}
 	}

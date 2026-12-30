@@ -67,14 +67,24 @@ Colour :: struct {
 }
 
 Place :: struct {
-	row: int,
+	row:    int,
+	inside: map[string][]Corner,
 }
+
+Corner :: struct {
+	near: int,
+}
+
+convert :: strconv.parse_int
+unused_alias :: strconv.parse_int // is: unused
 
 @(export)
 shown :: proc() {
 	colours := []Colour{{1, 2}}
 	_ = colours
-	fmt.println(Place{})
+	place := Place{}
+	fmt.println(place, Colour{})
+	_, _ = convert("1")
 }
 
 Memory_Error :: enum {
