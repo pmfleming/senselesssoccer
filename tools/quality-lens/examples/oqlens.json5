@@ -1,6 +1,6 @@
 // A starting point: copy to the root of a project as oqlens.json5.
-// Everything left out keeps the default shown in contracts/config.schema.json
-// or by reading default_config in lens/config.odin.
+// Everything left out keeps its default; lens/config.odin has them and explains
+// every setting.
 {
 	version: 1,
 	project_root: ".",

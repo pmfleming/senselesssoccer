@@ -3,6 +3,7 @@ package tests
 import "../lens"
 import "core:mem/virtual"
 import "core:strings"
+import "core:fmt"
 import "core:testing"
 
 // oqlens allocates from one arena for the life of the command; each test does
@@ -86,5 +87,14 @@ config_rejects_mistakes :: proc(t: ^testing.T) {
 		config := lens.default_config()
 		problem := lens.parse_config(&config, c.text)
 		testing.expectf(t, strings.contains(problem, c.want), "%s gave %q, want %q", c.text, problem, c.want)
+	}
+}
+
+@(test)
+example_configs_are_valid :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for name in ([?]string{"examples/oqlens", "examples/senselesssoccer", "oqlens"}) {
+		_, problem := lens.load_config(fmt.aprintf("%s/../%s.json5", #directory, name))
+		testing.expect_value(t, problem, "")
 	}
 }
