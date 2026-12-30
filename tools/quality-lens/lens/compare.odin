@@ -68,10 +68,14 @@ compare_reports :: proc(before, after: ^Report, before_name, after_name: string)
 	}
 	c.cautions = general[:]
 	c.aims = make([]Aim_Comparison, len(AIMS))
+	unreadable: [2]bool
+	for report, i in ([2]^Report{before, after}) do for file in report.measurements.files do unreadable[i] ||= !file.parsed
 	for aim, i in AIMS {
 		a := &c.aims[i]
 		a.aim, a.title = aim[0], aim[1]
 		a.metrics = compare_metrics(aim[0], before.measurements.aims, after.measurements.aims)
+		// What was not measured looks as if it had gone.
+		if slice.contains(unreadable[:], true) do continue
 		switch aim[0] {
 		case "complexity": a.moved = moved_procedures(&before.measurements, &after.measurements)
 		case "structure": a.moved = moved_files(&before.measurements, &after.measurements)

@@ -1,6 +1,7 @@
 package lens
 
 import "core:fmt"
+import "core:strings"
 
 // The four directions a review looks in. They are never added up.
 AIMS := [?][2]string {
@@ -29,6 +30,11 @@ summarise_aims :: proc(p: ^Project, m: ^Measurements) -> []Aim_Metric {
 	structure_metrics(&metrics, m)
 	reduction_metrics(&metrics, m)
 	test_metrics(&metrics, m)
+	// Code that does not parse is missing from all but the counts of lines and tokens.
+	for file in m.files do if !file.parsed {
+		for &metric in metrics do if !strings.has_prefix(metric.id, "lines.") && !strings.has_prefix(metric.id, "tokens.") do metric.known = false
+		break
+	}
 	return metrics[:]
 }
 
