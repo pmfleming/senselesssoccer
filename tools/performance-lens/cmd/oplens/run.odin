@@ -1,5 +1,6 @@
 package main
 
+import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:slice"
@@ -94,6 +95,15 @@ launch :: proc(c: Config, id: string, s: Scenario, program, run_dir: string, n: 
 	return
 }
 
+// Of everything in a scenario that changes what its numbers mean.
+settings_hash :: proc(s: Scenario) -> string {
+	s := s
+	s.about, s.launches, s.timeout_ms = "", 0, 0
+	text, err := json.marshal(s, {sort_maps_by_key = true})
+	assert(err == nil)
+	return sha256(text)
+}
+
 // Launches take turns between scenarios, so that a busy moment on the machine
 // does not fall on one scenario alone.
 measure :: proc(c: Config, config_path: string, selected: []string, run_dir: string) -> (e: Evidence) {
@@ -112,7 +122,7 @@ measure :: proc(c: Config, config_path: string, selected: []string, run_dir: str
 	for id in ids {
 		if len(selected) > 0 && !slice.contains(selected, id) { e.partial = true; continue }
 		s := c.scenarios[id]
-		r := Result{command = s.command}
+		r := Result{command = s.command, settings = settings_hash(s)}
 		program := find_program(s.command[0], c.root)
 		if program == "" do r.not_run = fmt.aprintf("%s not found: build it first", s.command[0])
 		else if why := unavailable(c, s); why != "" do r.not_run = why

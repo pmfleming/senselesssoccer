@@ -35,6 +35,7 @@ Launch :: struct {
 
 Result :: struct {
 	not_run:    string, // why nothing was launched
+	settings:   string, // hash of what the scenario measured
 	command:    []string,
 	executable_sha256: string,
 	launches:   []Launch,

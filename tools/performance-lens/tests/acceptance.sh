@@ -76,6 +76,10 @@ check "judging again" 0 "[pass] p" build/oplens check "$work/kept" --config "$ke
 stricter=$(promise "{scenario: 'steady', metric: 'frames.count', max: 5}")
 check "judging again, stricter" 2 "[FAIL] p" build/oplens check "$work/kept" --config "$stricter"
 
+other=$(promise "{scenario: 'steady', metric: 'heap.allocs', max: 0}")
+sed -i 's/"700", "50"\]/"700", "50", "1"]/' "$other"
+check "judging evidence of another command" 4 "measured with other settings" build/oplens check "$work/kept" --config "$other"
+
 mkdir "$work/probes"
 check "a report to rplens" 0 "$digest" env RPLENS_PROBE_DIR="$work/probes" build/oplens bridge --config "$kept" --scenario steady
 check "a comparison without a digest" 1 "declares no digest" env RPLENS_PROBE_DIR="$work/probes" build/oplens bridge --config "$kept" --scenario slow

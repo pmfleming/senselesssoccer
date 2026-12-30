@@ -103,7 +103,10 @@ command_check :: proc(o: Options) -> int {
 	e: Evidence
 	if uerr := json.unmarshal(text, &e); uerr != nil do fatal("cannot understand the evidence: %v", uerr)
 	if e.schema != EVIDENCE_SCHEMA do fatal("evidence schema %d, expected %d", e.schema, EVIDENCE_SCHEMA)
-	if e.deadline_ms != c.deadline_ms do fatal("the evidence was measured for a deadline of %v ms, not %v ms", e.deadline_ms, c.deadline_ms)
+	for id, &r in e.results {
+		s, known := c.scenarios[id]
+		if known && r.settings != settings_hash(s) do r.not_run = "the scenario was measured with other settings, so measure it again"
+	}
 	e.promises = judge(c, e.results)
 	report(e, o.all)
 	return exit_code(e.promises)
