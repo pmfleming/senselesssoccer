@@ -75,11 +75,6 @@ Config :: struct {
 	terminal_needs: []string, // programs that command cannot do without
 	scenarios:    map[string]Scenario,
 	promises:     []Promise,
-	advise:       struct {
-		packages: []string,
-		loops:    []string, // procedures whose loops run once per frame
-		hot:      []string, // procedures called every frame or tick
-	},
 }
 
 // json.unmarshal ignores keys it does not know. A misspelt budget must not

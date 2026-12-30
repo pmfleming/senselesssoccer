@@ -126,6 +126,4 @@
 			],
 		},
 	],
-
-	advise: {packages: ["spikes/terminal"], loops: ["run_loop"], hot: ["game_step"]},
 }
