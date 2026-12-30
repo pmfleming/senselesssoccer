@@ -56,6 +56,7 @@ Test_Run :: struct {
 	command:   []string,
 	output:    string,
 	result:    Test_Coverage,
+	test:      ^Procedure, // nil when the run is a whole
 }
 
 @(private = "file")
@@ -119,19 +120,18 @@ collect_coverage :: proc(p: ^Project) -> (report: Coverage_Report) {
 @(private = "file")
 prepare_runs :: proc(s: ^Session) {
 	for pkg in s.p.packages {
-		names := make([dynamic]^Procedure)
-		for file in pkg.files do for procedure in file.procs do if procedure.is_test do append(&names, procedure)
-		if len(names) == 0 do continue
+		tests := active_tests(pkg)
+		if len(tests) == 0 do continue
 		binary := build_for_coverage(s, pkg, "-build-mode:test", "-define:ODIN_TEST_FANCY=false")
 		if binary == "" do continue
 		if !s.p.config.coverage.per_test {
 			add_run(s, binary, nil, {name = pkg.path, whole = true})
 			continue
 		}
-		for test in names {
+		for test in tests {
 			result := Test_Coverage{name = fmt.aprintf("%s.%s", pkg.name, test.name)}
 			result.lines, _ = declaration_volume(test.file, &test.lit.expr_base)
-			add_run(s, binary, {fmt.aprintf("-tests:%s", result.name)}, result)
+			add_run(s, binary, {fmt.aprintf("-tests:%s", result.name)}, result, test)
 		}
 	}
 	for run in s.p.config.coverage.runs {
@@ -161,41 +161,80 @@ build_for_coverage :: proc(s: ^Session, pkg: ^Package, flags: ..string) -> (bina
 }
 
 @(private = "file")
-add_run :: proc(s: ^Session, binary: string, arguments: []string, result: Test_Coverage) {
+add_run :: proc(s: ^Session, binary: string, arguments: []string, result: Test_Coverage, test: ^Procedure = nil) {
 	output := temp_path(s.p.runner, ".kcov")
 	command := make([dynamic]string)
 	append(&command, "kcov", fmt.aprintf("--include-path=%s", s.mirror.root), fmt.aprintf("--strip-path=%s", s.mirror.root), output, binary)
 	append(&command, ..arguments)
-	append(&s.runs, Test_Run{command[:], fmt.aprintf("%s/%s/codecov.json", output, os.base(binary)), result})
+	append(&s.runs, Test_Run{command[:], fmt.aprintf("%s/%s/codecov.json", output, os.base(binary)), result, test})
+}
+
+// kcov now and then records nothing of a run that went well, about 1 in 300
+// with version 43. That is noticed, because a test runs at least itself.
+@(private = "file")
+MAX_ATTEMPTS :: 3
+
+@(private = "file")
+Trace :: struct {
+	coverage: map[string]map[string]string `json:"coverage"`,
 }
 
 @(private = "file")
 execute_runs :: proc(s: ^Session) {
-	commands := make([][]string, len(s.runs))
-	for run, i in s.runs do commands[i] = run.command
 	files := make(map[string]^Source_File)
 	for file in s.p.files do files[file.path] = file
-	for result, i in run_commands(s.p.runner, commands) {
-		run := &s.runs[i]
-		run.result.seconds = result.seconds
-		if result.status != .Exited || result.exit_code != 0 {
-			s.failure = fmt.aprintf("%s did not pass under kcov: %s", run.result.name, result.reason if result.status != .Exited else fmt.aprintf("exit code %d", result.exit_code))
+	pending := make([dynamic]int)
+	for _, i in s.runs do append(&pending, i)
+	for attempt := 1; len(pending) > 0; attempt += 1 {
+		commands := make([][]string, len(pending))
+		for run, i in pending do commands[i] = s.runs[run].command
+		again := make([dynamic]int)
+		for result, i in run_commands(s.p.runner, commands) {
+			run := &s.runs[pending[i]]
+			run.result.seconds = result.seconds
+			trace, problem := read_trace(s, files, run, result)
+			if problem != "" {
+				if attempt < MAX_ATTEMPTS && result.status == .Exited && result.exit_code == 0 do append(&again, pending[i])
+				else do s.failure = problem
+				// kcov would add the next attempt to what this one left.
+				_ = os.remove_all(os.dir(os.dir(run.output)))
+				continue
+			}
+			for path, lines in trace.coverage {
+				file := files[path]
+				if file == nil || file.class == .Test do continue
+				for number, hits in lines do note_unit(s, file, strconv.parse_int(number) or_else 0, was_run(hits), pending[i])
+			}
 		}
-		Output :: struct {
-			coverage: map[string]map[string]string `json:"coverage"`,
-		}
-		output: Output
-		text, readable := read_text(run.output)
-		if !readable || json.unmarshal_string(text, &output) != nil {
-			s.failure = fmt.aprintf("kcov left no result for %s", run.result.name)
-			continue
-		}
-		for path, lines in output.coverage {
-			file := files[path]
-			if file == nil || file.class == .Test do continue
-			for number, hits in lines do note_unit(s, file, strconv.parse_int(number) or_else 0, !strings.has_prefix(hits, "0/"), i)
+		pending = again
+	}
+}
+
+@(private = "file")
+was_run :: proc(hits: string) -> bool {
+	return !strings.has_prefix(hits, "0/")
+}
+
+// What kcov saw, or why that cannot be believed.
+@(private = "file")
+read_trace :: proc(s: ^Session, files: map[string]^Source_File, run: ^Test_Run, result: Command_Result) -> (trace: Trace, problem: string) {
+	name := run.result.name
+	if result.status != .Exited do return trace, fmt.aprintf("%s did not pass under kcov: %s", name, result.reason)
+	if result.exit_code != 0 do return trace, fmt.aprintf("%s did not pass under kcov: exit code %d", name, result.exit_code)
+	if run.test != nil && summarise_tests(strings.concatenate({result.stdout, result.stderr})).count != 1 do return trace, fmt.aprintf("the test runner did not finish %s", name)
+	text, readable := read_text(run.output)
+	if !readable || json.unmarshal_string(text, &trace) != nil do return trace, fmt.aprintf("kcov left no result for %s", name)
+	for path, lines in trace.coverage {
+		file := files[path]
+		if file == nil || (run.test != nil && run.test.file != file) do continue
+		starts := s.starts[path]
+		for number, hits in lines {
+			line := strconv.parse_int(number) or_else 0
+			if !was_run(hits) || line < 1 || line > len(starts) || starts[line - 1] == NO_STATEMENT do continue
+			if run.test == nil || procedure_at(file, starts[line - 1]) == run.test do return trace, ""
 		}
 	}
+	return trace, fmt.aprintf("kcov saw nothing run in %s", name)
 }
 
 @(private = "file")
@@ -272,7 +311,7 @@ summarise_tests_run :: proc(s: ^Session) -> []Test_Coverage {
 		for test in unit.tests do tests[test].covered += 1
 		if len(unit.tests) == 1 do tests[unit.tests[0]].own += 1
 	}
-	mark_removable(s, tests)
+	if s.failure == "" do mark_removable(s, tests)
 	return tests
 }
 

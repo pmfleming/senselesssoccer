@@ -74,6 +74,7 @@ four_aims_of_a_project :: proc(t: ^testing.T) {
 		testing.expect(t, !procedure.built)
 		testing.expect_value(t, procedure.covered, 0)
 	}
+	testing.expect_value(t, len(c.tests), 3) // the fourth is never built
 	own, removable: map[string]int
 	for test in c.tests do own[test.name], removable[test.name] = test.own, int(test.removable)
 	testing.expect_value(t, own["main.starts_over"], 1) // score = 0

@@ -29,3 +29,10 @@ starts_over :: proc(t: ^testing.T) {
 	step(&w)
 	testing.expect_value(t, w.score, 0)
 }
+
+when false {
+	@(test)
+	never_built :: proc(t: ^testing.T) {
+		testing.expect_value(t, 1, 2)
+	}
+}
