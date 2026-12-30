@@ -2,6 +2,7 @@ package main
 
 import "core:encoding/json"
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:path/filepath"
 import "core:reflect"
@@ -105,6 +106,12 @@ unknown_key :: proc(v: json.Value, type: ^reflect.Type_Info, path: string) -> st
 	return ""
 }
 
+// JSON5 can write NaN, which is neither above nor below any limit.
+@(private = "file")
+is_finite :: proc(v: f64) -> bool {
+	return !math.is_nan(v) && !math.is_inf(v)
+}
+
 parse_config :: proc(text: []u8) -> (c: Config, problem: string) {
 	value, err := json.parse(text, .JSON5)
 	if err != nil do return c, fmt.tprintf("not valid JSON5: %v", err)
@@ -112,9 +119,10 @@ parse_config :: proc(text: []u8) -> (c: Config, problem: string) {
 	if e := json.unmarshal(text, &c, .JSON5); e != nil do return c, fmt.tprintf("cannot read a setting: %v", e)
 
 	if c.schema != CONFIG_SCHEMA do return c, fmt.tprintf("schema must be %d", CONFIG_SCHEMA)
-	if c.deadline_ms <= 0 do return c, "deadline_ms must be above 0"
+	if c.deadline_ms <= 0 || !is_finite(c.deadline_ms) do return c, "deadline_ms must be above 0"
 	if len(c.scenarios) == 0 do return c, "no scenarios"
 	if c.output == "" do c.output = ".oplens"
+	if !is_finite(c.quiet.max_cpu_pressure) || !is_finite(c.quiet.max_slowdown) do return c, "quiet must hold numbers"
 	if c.quiet.max_cpu_pressure == 0 do c.quiet.max_cpu_pressure = 10
 	if c.quiet.max_slowdown == 0 do c.quiet.max_slowdown = 25
 	for id, &s in c.scenarios {
@@ -129,7 +137,7 @@ parse_config :: proc(text: []u8) -> (c: Config, problem: string) {
 		if s.samples == 0 do s.samples = 100
 		if s.deadline_ms == 0 do s.deadline_ms = c.deadline_ms
 		if s.interval_ms == 0 do s.interval_ms = s.deadline_ms
-		if s.launches < 0 || s.warmup_frames < 0 || s.timeout_ms < 0 || s.run_ms < 0 do return c, fmt.tprintf("scenario %s has a negative number", id)
+		if !is_finite(s.deadline_ms) || !is_finite(s.interval_ms) || s.deadline_ms < 0 || s.interval_ms < 0 || s.launches < 0 || s.warmup_frames < 0 || s.timeout_ms < 0 || s.run_ms < 0 do return c, fmt.tprintf("scenario %s has a negative or endless number", id)
 		if s.run_ms > 0 && s.run_ms >= s.timeout_ms do return c, fmt.tprintf("scenario %s: run_ms must be below timeout_ms", id)
 		if s.kind == .Latency && (s.send == "" || s.expect == "" || s.reset == "") do return c, fmt.tprintf("scenario %s needs send, expect and reset", id)
 	}
@@ -139,6 +147,8 @@ parse_config :: proc(text: []u8) -> (c: Config, problem: string) {
 		seen[p.id] = true
 		if len(p.gates) == 0 do return c, fmt.tprintf("promise %s has no gates", p.id)
 		for g in p.gates {
+			low, high := g.min.? or_else min(f64), g.max.? or_else max(f64)
+			if !is_finite(low) || !is_finite(high) || low > high do return c, fmt.tprintf("gate %s %s has limits that nothing or everything meets", g.scenario, g.metric)
 			if g.scenario not_in c.scenarios do return c, fmt.tprintf("promise %s names an unknown scenario %q", p.id, g.scenario)
 			if g.metric == "" do return c, fmt.tprintf("a gate of promise %s has no metric", p.id)
 			if g.metric != "digest" && g.max == nil && g.min == nil do return c, fmt.tprintf("gate %s %s has neither max nor min", g.scenario, g.metric)

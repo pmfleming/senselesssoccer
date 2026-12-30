@@ -160,7 +160,7 @@ configuration_mistakes_are_reported :: proc(t: ^testing.T) {
 	expect(t, c.scenarios["s"].launches, 5)
 	expect(t, c.scenarios["s"].kind, Kind.Pty)
 	expect(t, c.promises[0].gates[0].max.? or_else 0, 10)
-	for mistake in ([][3]string{{", launchs: 3", "s", ", max: 10"}, {"", "other", ", max: 10"}, {"", "s", ""}, {"", "s", ", maximum: 10"}}) {
+	for mistake in ([][3]string{{", launchs: 3", "s", ", max: 10"}, {"", "other", ", max: 10"}, {"", "s", ""}, {"", "s", ", maximum: 10"}, {"", "s", ", max: NaN"}, {"", "s", ", min: 3, max: 2"}}) {
 		_, p := parse_config(fill(mistake))
 		testing.expectf(t, p != "", "accepted %v", mistake)
 	}
