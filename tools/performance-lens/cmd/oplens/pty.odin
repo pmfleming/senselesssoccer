@@ -67,6 +67,9 @@ run_pty :: proc(s: Scenario, program, root, dir: string, env: map[string]string,
 	m["pty.frames"] = f64(len(screen.frame_bytes))
 	if screen.images > 0 do m["pty.shared_images"] = f64(screen.images)
 	add_spread(m, "pty.frame", "_bytes", screen.frame_bytes[:])
+	intervals: [dynamic]f64
+	for at, i in screen.frame_times do if i > s.warmup_frames do append(&intervals, time.duration_milliseconds(time.tick_diff(screen.frame_times[i - 1], at)))
+	add_spread(m, "pty.interval", "_ms", intervals[:])
 	if s.kind == .Latency {
 		if fingers.unasked do return screen, fmt.aprintf("%q appears or disappears without a key, so it answers nothing", s.expect)
 		if len(fingers.took) < s.samples do return screen, fmt.aprintf("only %d of %d inputs were answered; the first missing one was input %d", len(fingers.took), s.samples, fingers.unanswered)

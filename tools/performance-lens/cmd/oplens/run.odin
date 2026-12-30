@@ -75,8 +75,12 @@ launch :: proc(c: Config, id: string, s: Scenario, program, run_dir: string, n: 
 	l.conditions.control_ms = max(control, control_ms())
 	if l.problem != "" do return
 
+	if s.digest == .Output do l.digest = output_digest
 	if !os.exists(log_path) {
-		l.problem = "no probe log: the program was built without -define:OPLENS=true, or never calls oplens.begin()"
+		NONE :: "no probe log: the program was built without -define:OPLENS=true, or never calls oplens.begin()"
+		// What was seen from outside is true all the same, so a released build can be measured.
+		if s.kind == .Pty || s.kind == .Latency do l.unprobed = NONE
+		else do l.problem = NONE
 		return
 	}
 	log: Log
@@ -87,11 +91,7 @@ launch :: proc(c: Config, id: string, s: Scenario, program, run_dir: string, n: 
 	for k, v in l.metrics do metrics[k] = v
 	if s.kind == .Headless do delete_key(&metrics, "steps.catch_up") // frames are batches there
 	l.metrics, l.notes, l.sites = metrics, log.notes, log.sites
-	switch s.digest {
-	case .None:
-	case .Probe: l.digest = log.digest
-	case .Output: l.digest = output_digest
-	}
+	if s.digest == .Probe do l.digest = log.digest
 	return
 }
 

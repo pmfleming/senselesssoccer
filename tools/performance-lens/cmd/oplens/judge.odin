@@ -23,6 +23,7 @@ Conditions :: struct {
 
 Launch :: struct {
 	problem:    string, // why this launch is not evidence
+	unprobed:   string, // why only what is seen from outside was measured
 	conditions: Conditions,
 	noisy:      string, // why its timings may be too high
 	digest:     string,
@@ -80,7 +81,7 @@ judge_gate :: proc(g: Gate, r: Result, planned: int) -> (v: Verdict) {
 	noise := ""
 	for l in r.launches {
 		value, found := l.metrics[g.metric]
-		if !found do return {gate = g, outcome = .Incomplete, reason = why_missing(g.metric)}
+		if !found do return {gate = g, outcome = .Incomplete, reason = l.unprobed if l.unprobed != "" else why_missing(g.metric)}
 		if v.seen == 0 do v.low, v.high = value, value
 		v.low, v.high = min(v.low, value), max(v.high, value)
 		v.seen += 1

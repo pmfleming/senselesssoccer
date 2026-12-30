@@ -65,6 +65,7 @@ report :: proc(e: Evidence, all_metrics: bool) {
 			if build != "" && !strings.has_prefix(build, "Speed") && !strings.has_prefix(build, "Aggressive") do fmt.println("  WARNING: not an -o:speed build, so these times say little about the released program")
 		}
 		for l, i in r.launches do if l.problem != "" do fmt.printfln("  launch %d: %s", i + 1, l.problem)
+		if first.unprobed != "" do fmt.printfln("  seen from outside only: %s", first.unprobed)
 		table(values, all_metrics)
 		shown := 0
 		for s in first.sites {

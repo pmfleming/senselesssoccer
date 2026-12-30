@@ -36,6 +36,7 @@ build cmd/oplens -define:OPLENS=true -out:build/oplens &
 build tests/loop -define:OPLENS=true -out:build/loop &
 build tests/tty -define:OPLENS=true -out:build/tty &
 build tests/loop -out:build/loop-off &
+build tests/tty -out:build/tty-off &
 wait
 [ -e "$work/broken" ] && { echo "does not build:"; cat "$work/broken"; exit 1; }
 
@@ -66,6 +67,9 @@ check "no output to compare" 4 "reported no digest" measure wordless "{scenario:
 # are five standard deviations of the median wide, so chance does not break them.
 check "a quick answer to input" 0 "[pass] p" measure quick "{scenario: 'quick', metric: 'latency.p50_ms', min: 1, max: 9}"
 check "a slow answer to input" 0 "[pass] p" measure sluggish "{scenario: 'sluggish', metric: 'latency.p50_ms', min: 30, max: 42}"
+# The fixture sleeps 10 ms for every frame, and an interval can only be longer than that.
+check "a program without probes, from outside" 0 "seen from outside only" measure released "{scenario: 'released', metric: 'latency.p50_ms', max: 9}, {scenario: 'released', metric: 'pty.interval.p50_ms', min: 9.5, max: 13}"
+check "a program without probes, from inside" 4 "no probe log" measure released "{scenario: 'released', metric: 'work.p50_ms', max: 9}"
 check "no answer to input" 4 "only 0 of 100 inputs were answered" measure deaf "{scenario: 'deaf', metric: 'latency.p50_ms', max: 50}"
 check "a word that comes and goes by itself" 4 "without a key" measure blinking "{scenario: 'blinking', metric: 'latency.p50_ms', max: 50}"
 

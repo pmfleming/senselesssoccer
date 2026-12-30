@@ -209,7 +209,7 @@ is_metric :: proc(name: string) -> bool {
 		"sim.steps", "sim.ticks_per_second", "sim.ns_per_tick", "pty.bytes", "pty.frames", "pty.shared_images",
 	}
 	if slice.contains(SINGLE, name) do return true
-	SPREAD :: [][2]string{{"work", "_ms"}, {"delivery", "_ms"}, {"interval", "_ms"}, {"latency", "_ms"}, {"output", "_bytes"}, {"temp", "_bytes"}, {"pty.frame", "_bytes"}}
+	SPREAD :: [][2]string{{"work", "_ms"}, {"delivery", "_ms"}, {"interval", "_ms"}, {"latency", "_ms"}, {"output", "_bytes"}, {"temp", "_bytes"}, {"pty.frame", "_bytes"}, {"pty.interval", "_ms"}}
 	dot := strings.last_index_byte(name, '.')
 	if dot < 0 do return false
 	quantity, unit := name[:dot], ""

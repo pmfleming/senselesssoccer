@@ -18,6 +18,7 @@ Screen :: struct {
 	open:        bool, // inside a synchronised update, which is what counts as a frame
 	opened_at:   int, // bytes before the frame
 	frame_bytes: [dynamic]f64,
+	frame_times: [dynamic]time.Tick, // when their ends were read
 	total:       int,
 	hash:        u64, // of all complete frames
 	hash_images: bool, // with their pixels in place of the names, which differ in every run
@@ -61,6 +62,7 @@ screen_feed :: proc(s: ^Screen, bytes: []u8, at: time.Tick, on_frame: Frame_End 
 					// Programs also send this on its own, to be safe when they leave.
 					if s.open {
 						append(&s.frame_bytes, f64(s.total - s.opened_at))
+						append(&s.frame_times, at)
 						s.hash = fnv(s.hash, s.frame[:])
 						if on_frame != nil do on_frame(s, at, user)
 					}
