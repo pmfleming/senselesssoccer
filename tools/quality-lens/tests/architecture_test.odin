@@ -8,11 +8,12 @@ import "core:strings"
 import "core:testing"
 
 @(private = "file")
-run_architecture :: proc(t: ^testing.T, runner: ^lens.Runner, rule: lens.Architecture_Rule) -> (^lens.Project, []lens.Finding, []lens.Rule_Result) {
+run_architecture :: proc(t: ^testing.T, runner: ^lens.Runner, rule: lens.Architecture_Rule, packages: []string = nil) -> (^lens.Project, []lens.Finding, []lens.Rule_Result) {
 	config := fixture_config()
 	rules := make([]lens.Architecture_Rule, 1)
 	rules[0] = rule
 	config.architecture = rules
+	config.packages = packages
 	project := load_fixture(t, runner, "architecture", config)
 	lens.load_semantics(project)
 	findings := make([dynamic]lens.Finding)
@@ -62,6 +63,18 @@ rule_about_nothing_does_not_pass :: proc(t: ^testing.T) {
 	defer lens.runner_destroy(&runner)
 	testing.expect_value(t, len(findings), 0)
 	testing.expect_value(t, results[0].status, "not_evaluated")
+}
+
+@(test)
+rule_says_what_it_cannot_follow :: proc(t: ^testing.T) {
+	arena: Arena
+	context.allocator = virtual.arena_allocator(&arena)
+	defer virtual.arena_destroy(&arena)
+	runner: lens.Runner
+	rule := lens.Architecture_Rule{id = "pure", files = []string{"game/sim.odin"}, deny_imports = []string{"core:sys/**"}, level = "error"}
+	_, _, results := run_architecture(t, &runner, rule, {"game"})
+	defer lens.runner_destroy(&runner)
+	testing.expect_value(t, results[0].status, "partial") // ui reaches core:sys, but only game is measured
 }
 
 @(test)

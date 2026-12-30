@@ -11,6 +11,7 @@ Import :: struct {
 	index:  int, // in the file's tree, or NO_NODE
 	path:   string, // "core:os", or relative to the project root for local packages
 	target: ^Package, // nil when it is not one of the project's packages
+	local:  bool, // given by a path, so it is source of the project even without a target
 }
 
 // A use, in one file, of something another file of the project declares.
@@ -68,7 +69,8 @@ collect_imports :: proc(p: ^Project) -> []Import {
 					full = clean_join(resolve_from_root(p, root), text[colon + 1:])
 				}
 			}
-			if full != "" do for pkg in p.packages do if pkg.fullpath == full do item.target = pkg
+			item.local = full != ""
+			if item.local do for pkg in p.packages do if pkg.fullpath == full do item.target = pkg
 			append(&imports, item)
 		}
 	}
