@@ -3,6 +3,7 @@ package lens
 import "core:fmt"
 import tf "core:odin/tool-format"
 import "core:os"
+import "core:strconv"
 import "core:strings"
 
 Gate_Result :: struct {
@@ -33,7 +34,7 @@ run_gates :: proc(p: ^Project) -> []Gate_Result {
 			append(&gates, checked)
 		}
 		if setting.vet != "off" do append(&gates, vet_gate(p, pkg, checked))
-		if !has_tests(pkg) do continue
+		if len(active_tests(pkg)) == 0 do continue
 		any_tests = true
 		if setting.test != "off" do append(&gates, test_gate(p, pkg, false))
 		if setting.test_sanitized != "off" do append(&gates, test_gate(p, pkg, true))
@@ -55,10 +56,13 @@ run_gates :: proc(p: ^Project) -> []Gate_Result {
 	return gates[:]
 }
 
-@(private = "file")
-has_tests :: proc(pkg: ^Package) -> bool {
-	for file in pkg.files do for procedure in file.procs do if procedure.is_test do return true
-	return false
+// Without the ones in `when` branches this build never takes: the runner does not know them.
+active_tests :: proc(pkg: ^Package) -> []^Procedure {
+	tests := make([dynamic]^Procedure)
+	for file in pkg.files do for procedure in file.procs {
+		if procedure.is_test && (file.semantics == nil || !is_inactive(file, procedure.name_offset)) do append(&tests, procedure)
+	}
+	return tests[:]
 }
 
 @(private = "file")
@@ -245,6 +249,7 @@ test_gate :: proc(p: ^Project, pkg: ^Package, sanitized: bool) -> (gate: Gate_Re
 
 Test_Summary :: struct {
 	finished: string, // "Finished 3 tests in 5 ms. 2 tests failed."
+	count:    int,
 	leaks:    int,
 	details:  []string,
 }
@@ -255,7 +260,11 @@ summarise_tests :: proc(output: string) -> (summary: Test_Summary) {
 	for line in strings.split_lines(output) {
 		trimmed := strings.trim_space(line)
 		switch {
-		case strings.has_prefix(trimmed, "Finished "): summary.finished = trimmed
+		case strings.has_prefix(trimmed, "Finished "):
+			// The tests may print lines of their own that start like the runner's.
+			words := strings.fields(trimmed)
+			count, is_number := strconv.parse_int(words[1])
+			if is_number && len(words) > 3 && strings.has_prefix(words[2], "test") && words[3] == "in" do summary.finished, summary.count = trimmed, count
 		case strings.has_prefix(trimmed, "+++ leak") || strings.has_prefix(trimmed, "+++ bad free"):
 			summary.leaks += 1
 			append(&details, trimmed)

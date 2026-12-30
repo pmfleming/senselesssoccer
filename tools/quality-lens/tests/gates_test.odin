@@ -84,3 +84,10 @@ missing_and_hanging_tools_are_not_results :: proc(t: ^testing.T) {
 	testing.expect_value(t, hanging.status, lens.Command_Status.Timed_Out)
 	testing.expect(t, hanging.seconds < 10)
 }
+
+@(test)
+only_the_runner_can_say_it_finished :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	testing.expect_value(t, lens.summarise_tests("Finished warmup\nFinished 3 levels in 2 s").finished, "")
+	testing.expect_value(t, lens.summarise_tests("Finished 12 tests in 5ms. All tests were successful.").count, 12)
+}
