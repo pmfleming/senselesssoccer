@@ -9,7 +9,7 @@ import "core:strings"
 Import :: struct {
 	file:   ^Source_File,
 	index:  int, // in the file's tree, or NO_NODE
-	path:   string, // "core:os", or relative to the project root for local packages
+	path:   string, // "core:os", "system:c", or relative to the project root for local packages
 	target: ^Package, // nil when it is not one of the project's packages
 	local:  bool, // given by a path, so it is source of the project even without a target
 }
@@ -55,6 +55,9 @@ collect_imports :: proc(p: ^Project) -> []Import {
 	imports := make([dynamic]Import)
 	for file in p.files {
 		for node, i in file.tree {
+			if foreign_import, is_foreign := node.node.derived.(^ast.Foreign_Import_Decl); is_foreign {
+				for path in foreign_import.fullpaths do append(&imports, Import{file = file, index = i, path = strings.trim(node_text(file, &path.expr_base), "\"`")})
+			}
 			decl, is_import := node.node.derived.(^ast.Import_Decl)
 			if !is_import do continue
 			text := strings.trim(decl.relpath.text, "\"`")

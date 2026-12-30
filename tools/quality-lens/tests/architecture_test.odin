@@ -31,16 +31,16 @@ simulation_must_stay_pure :: proc(t: ^testing.T) {
 	rule := lens.Architecture_Rule {
 		id           = "sim-pure",
 		files        = []string{"game/sim.odin"},
-		deny_imports = []string{"core:os", "core:sys/**"},
+		deny_imports = []string{"core:os", "core:sys/**", "system:**"},
 		deny_files   = []string{"game/draw.odin"},
 		level        = "error",
 	}
 	project, findings, results := run_architecture(t, &runner, rule)
 	defer lens.runner_destroy(&runner)
 
-	testing.expect_value(t, len(findings), 3)
+	testing.expect_value(t, len(findings), 4)
 	testing.expect_value(t, results[0].status, "evaluated")
-	messages := [?]string{"imports ui, which reaches core:sys/posix (in ui)", "imports core:os", "uses draw from game/draw.odin"}
+	messages := [?]string{"imports ui, which reaches core:sys/posix (in ui)", "imports core:os", "uses draw from game/draw.odin", "reaches game/helper.odin -> game/clock.odin, which imports system:c"}
 	for message, i in messages {
 		if i < len(findings) do testing.expect_value(t, findings[i].message, message)
 	}
@@ -92,7 +92,7 @@ coupling_between_files_and_packages :: proc(t: ^testing.T) {
 	game := report.packages[0]
 	testing.expect_value(t, game.package_path, "game")
 	testing.expect_value(t, strings.join(game.uses, " "), "ui util")
-	testing.expect_value(t, strings.join(game.external, " "), "core:fmt core:os")
+	testing.expect_value(t, strings.join(game.external, " "), "core:fmt core:os system:c")
 	testing.expect_value(t, strings.join(report.packages[1].used_by, " "), "game")
 	testing.expect_value(t, len(report.cycles), 1)
 	testing.expect_value(t, strings.join(report.cycles[0], " "), "game/draw.odin game/sim.odin")

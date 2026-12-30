@@ -25,7 +25,7 @@
 		{
 			id: "simulation-is-pure",
 			files: ["spikes/terminal/sim.odin", "spikes/terminal/teams.odin", "spikes/terminal/fouls.odin"],
-			deny_imports: ["core:os", "core:sys/**", "core:time", "core:math/rand", "vendor:**"],
+			deny_imports: ["core:os", "core:sys/**", "core:time", "core:math/rand", "vendor:**", "system:**"],
 			deny_files: [
 				"spikes/terminal/term.odin",
 				"spikes/terminal/encode.odin",
