@@ -120,6 +120,16 @@ heading_direction :: proc(a: ^Aim_Comparison) -> string {
 	return "same"
 }
 
+// A mixed heading is for a person to weigh, so it does not fail.
+comparison_exit_code :: proc(c: ^Comparison) -> int {
+	code := EXIT_PASS
+	for a in c.aims {
+		if a.direction == "worse" do return EXIT_FAIL
+		if a.direction == "unknown" do code = EXIT_INCOMPLETE
+	}
+	return code
+}
+
 @(private = "file")
 change_of :: proc(c: ^Comparison, id: string) -> (before, after: f64, direction: string) {
 	for a in c.aims do for metric in a.metrics do if metric.id == id do return metric.before, metric.after, metric.direction

@@ -114,9 +114,10 @@ comparison_sees_through_cheap_gains :: proc(t: ^testing.T) {
 	context.allocator = virtual.arena_allocator(&arena)
 	defer virtual.arena_destroy(&arena)
 	Row :: lens.Procedure_Measurement
-	directions :: proc(before, after: ^lens.Report) -> (directions: [4]string, cautions: [4]int) {
+	directions :: proc(before, after: ^lens.Report) -> (directions: [4]string, cautions: [4]int, code: int) {
 		comparison := lens.compare_reports(before, after, "a", "b")
 		for aim, i in comparison.aims do directions[i], cautions[i] = aim.direction, len(aim.cautions)
+		code = lens.comparison_exit_code(&comparison)
 		return
 	}
 	whole := Row{file = "a.odin", procedure = "work", class = "project", cyclomatic = 21, cognitive = 24, effort = 90_000}
@@ -127,22 +128,30 @@ comparison_sees_through_cheap_gains :: proc(t: ^testing.T) {
 	first.cyclomatic, first.cognitive, first.effort = 11, 10, 30_000
 	second.procedure, second.cyclomatic, second.cognitive, second.effort = "rest", 11, 9, 30_000
 	gamed := report_of({first, second}, {project = {code = 70, tokens = 910}, test = {code = 20, tokens = 150}}, 60, 100)
-	got, cautions := directions(&before, &gamed)
+	got, cautions, code := directions(&before, &gamed)
+	testing.expect_value(t, code, lens.EXIT_PASS)
 	testing.expect_value(t, got, [4]string{"mixed", "same", "mixed", "mixed"})
 	testing.expect_value(t, cautions, [4]int{1, 0, 1, 1})
 
 	// Really simpler, with fewer tests that cover as much.
 	first.cyclomatic, first.cognitive = 8, 6
 	honest := report_of({first}, {project = {code = 70, tokens = 600}, test = {code = 20, tokens = 150}}, 80, 100)
-	got, cautions = directions(&before, &honest)
+	got, cautions, _ = directions(&before, &honest)
 	testing.expect_value(t, got, [4]string{"better", "same", "better", "better"})
 	testing.expect_value(t, cautions, [4]int{})
+
+	_, _, code = directions(&honest, &before)
+	testing.expect_value(t, code, lens.EXIT_FAIL)
 
 	// Missing evidence is neither good nor bad.
 	honest.measurements.coverage.status = "not_run"
 	project := lens.Project{config = lens.default_config()}
 	honest.measurements.aims = lens.summarise_aims(&project, &honest.measurements)
-	got, cautions = directions(&before, &honest)
+	got, cautions, _ = directions(&before, &honest)
 	testing.expect_value(t, got[3], "mixed")
+	before.measurements.volume.test = honest.measurements.volume.test
+	before.measurements.aims = lens.summarise_aims(&project, &before.measurements)
+	_, _, code = directions(&before, &honest)
+	testing.expect_value(t, code, lens.EXIT_INCOMPLETE)
 	testing.expect_value(t, cautions[3], 1)
 }

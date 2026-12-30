@@ -28,6 +28,7 @@ Options
   --baseline FILE   accepted findings; overrides the config
   --out DIR         write <command>.json there; overrides the config's output_dir
   --all             also list informational and accepted findings
+  --fail-if-worse   compare: exit 1 when a heading got plainly worse, 3 when one is unknown
 
 Exit codes: 0 pass, 1 failed gate or new finding, 2 usage or config error,
 3 evidence is missing. The measured project is only read.`
@@ -35,7 +36,7 @@ Exit codes: 0 pass, 1 failed gate or new finding, 2 usage or config error,
 Options :: struct {
 	command, config, root, baseline, out: string,
 	operands:                             [dynamic]string, // a rule, or the two sides of a comparison
-	all:                                  bool,
+	all, fail_if_worse:                   bool,
 }
 
 main :: proc() {
@@ -87,6 +88,9 @@ parse_options :: proc(args: []string) -> (options: Options, problem: string) {
 		case "--out": target = &options.out
 		case "--all":
 			options.all = true
+			continue
+		case "--fail-if-worse":
+			options.fail_if_worse = true
 			continue
 		case "--help", "-h":
 			options.command = "help"
@@ -180,7 +184,7 @@ compare :: proc(options: Options, config: lens.Config, runner: ^lens.Runner) -> 
 	comparison := lens.compare_reports(&reports[0], &reports[1], options.operands[0], options.operands[1])
 	lens.print_comparison(&comparison)
 	if problem := save(config, "compare", comparison); problem != "" do return fail("%s", problem)
-	return lens.EXIT_PASS
+	return lens.comparison_exit_code(&comparison) if options.fail_if_worse else lens.EXIT_PASS
 }
 
 // Paths in the config are relative to the config file, paths on the command
