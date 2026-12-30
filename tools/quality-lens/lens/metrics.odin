@@ -2,6 +2,7 @@ package lens
 
 import "core:odin/ast"
 import "core:odin/tokenizer"
+import "core:slice"
 
 Procedure_Metrics :: struct {
 	lines:      int,
@@ -12,7 +13,17 @@ Procedure_Metrics :: struct {
 	cognitive:  int,
 	effort:     f64, // Halstead
 	tokens:     int, // Halstead length: grows with the code, not with its layout
+	costs:      []Cost, // the largest parts of the cognitive complexity
 }
+
+// What one place adds to its procedure's cognitive complexity. More than 1
+// means that it is nested: a level less, or an early return, removes it.
+Cost :: struct {
+	line:  int `json:"line"`,
+	added: int `json:"added"`,
+}
+
+MAX_COSTS :: 3
 
 // Measures each procedure's own code. A named or anonymous procedure inside
 // its body is measured on its own and adds nothing here.
@@ -29,6 +40,7 @@ measure_procedures :: proc(p: ^Project) {
 
 @(private = "file")
 measure_procedure :: proc(tree: []Tree_Node, procedure: ^Procedure, index: int) -> (m: Procedure_Metrics) {
+	costs := make([dynamic]Cost)
 	m.lines = procedure.end_line - procedure.line + 1
 	m.cyclomatic = 1
 	if params := procedure.lit.type.params; params != nil {
@@ -36,6 +48,11 @@ measure_procedure :: proc(tree: []Tree_Node, procedure: ^Procedure, index: int) 
 	}
 	for i in procedure.node + 1 ..< tree[procedure.node].end {
 		if tree[i].owner != index do continue
+		before := m.cognitive
+		defer if line := tree[i].node.pos.line; m.cognitive > before {
+			if len(costs) > 0 && costs[len(costs) - 1].line == line do costs[len(costs) - 1].added += m.cognitive - before
+			else do append(&costs, Cost{line, m.cognitive - before})
+		}
 		#partial switch n in tree[i].node.derived {
 		case ^ast.If_Stmt:
 			m.cyclomatic += 1
@@ -80,6 +97,8 @@ measure_procedure :: proc(tree: []Tree_Node, procedure: ^Procedure, index: int) 
 		if is_counted_statement(tree, i) do m.statements += 1
 		if is_nesting(tree, i) do m.nesting = max(m.nesting, 1 + nesting_at(tree, i, procedure.node))
 	}
+	slice.stable_sort_by(costs[:], proc(a, b: Cost) -> bool {return a.added > b.added})
+	m.costs = costs[:min(len(costs), MAX_COSTS)]
 	return
 }
 

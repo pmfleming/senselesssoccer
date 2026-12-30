@@ -62,6 +62,7 @@ procedure_metrics :: proc(t: ^testing.T) {
 	}
 
 	for procedure in project.procs {
+		if procedure.name == "nested" do for cost, i in procedure.metrics.costs do testing.expect_value(t, cost.added, 3 - i) // innermost first
 		tokens, effort := 0, 0.0
 		switch procedure.name {
 		// proc () -> {} return | straight int 1: 8 log2(8) x 5/2 x 3/3

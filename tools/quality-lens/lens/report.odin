@@ -54,8 +54,6 @@ Measurements :: struct {
 	clones:     Clone_Report `json:"clones"`,
 	test_clones:     Clone_Report `json:"test_clones"`,
 	coupling:   Coupling_Report `json:"coupling"`,
-	churn:      Churn_Report `json:"churn"`,
-	hotspots:   []Hotspot `json:"hotspots"`,
 }
 
 Volume_Report :: struct {
@@ -85,6 +83,7 @@ Procedure_Measurement :: struct {
 	cognitive:  int `json:"cognitive"`,
 	effort:     f64 `json:"effort"`,
 	tokens:     int `json:"tokens"`,
+	costs:      []Cost `json:"costs"`,
 }
 
 Decision :: struct {
@@ -137,7 +136,7 @@ measure :: proc(p: ^Project, imports: []Import, uses: []File_Use, findings: ^[dy
 	for procedure, i in p.procs {
 		if procedure.is_test do m.test_procedures += 1
 		pm := procedure.metrics
-		procedures[i] = {procedure.file.path, procedure.line, procedure.name, class_name(procedure.class), pm.lines, pm.statements, pm.parameters, pm.nesting, pm.cyclomatic, pm.cognitive, math.round(pm.effort), pm.tokens}
+		procedures[i] = {procedure.file.path, procedure.line, procedure.name, class_name(procedure.class), pm.lines, pm.statements, pm.parameters, pm.nesting, pm.cyclomatic, pm.cognitive, math.round(pm.effort), pm.tokens, pm.costs}
 	}
 	m.files, m.procedures = files, procedures
 	m.clones, m.test_clones = find_clones(p), find_clones(p, in_tests = true)
@@ -149,8 +148,6 @@ measure :: proc(p: ^Project, imports: []Import, uses: []File_Use, findings: ^[dy
 	m.volume = {volume[.Project], volume[.Debug], volume[.Test]}
 	m.coverage = collect_coverage(p)
 	m.aims = summarise_aims(p, &m)
-	m.churn = measure_churn(p)
-	m.hotspots = rank_hotspots(p, m.churn)
 	limit_signals(p, &m, findings)
 	return
 }

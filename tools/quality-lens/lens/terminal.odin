@@ -93,10 +93,13 @@ print_complexity :: proc(m: ^Measurements) {
 		if cut(i, 10, len(project)) do break
 		fmt.printfln("    %8.0f %9d %10d %7d %10d %6d  %s:%d %s", procedure.effort, procedure.cognitive, procedure.cyclomatic, procedure.nesting, procedure.statements, procedure.parameters, procedure.file, procedure.line, procedure.procedure)
 	}
-	fmt.printfln("  Hotspots, cognitive x commits (%s%s%s)", m.churn.status, ", " if m.churn.reason != "" else "", m.churn.reason)
-	for hotspot, i in m.hotspots {
-		if cut(i, 5, len(m.hotspots)) do break
-		fmt.printfln("    %6d  %s:%d %s (%d x %d)", hotspot.score, hotspot.file, hotspot.line, hotspot.procedure, hotspot.cognitive, hotspot.commits)
+	slice.stable_sort_by(project[:], proc(a, b: Procedure_Measurement) -> bool {return a.cognitive > b.cognitive})
+	fmt.printfln("  Most cognitive complexity, and the lines that add most to it")
+	for procedure, i in project {
+		if cut(i, 10, len(project)) do break
+		places := make([dynamic]string)
+		for cost in procedure.costs do append(&places, fmt.aprintf("line %d +%d", cost.line, cost.added))
+		fmt.printfln("    %8d  %s:%d %s: %s", procedure.cognitive, procedure.file, procedure.line, procedure.procedure, strings.join(places[:], ", "))
 	}
 }
 
