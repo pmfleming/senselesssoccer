@@ -24,6 +24,7 @@ Report :: struct {
 	project:      Project_Summary `json:"project"`,
 	toolchain:    string `json:"toolchain"`, // `odin version`, or empty when it did not run
 	settings:     []string `json:"settings"`, // what decides the meaning of the numbers
+	idle_patterns: []string `json:"idle_patterns"`, // of the config, matching no file
 	complete:     bool `json:"complete"`,
 	gaps:         []Gap `json:"gaps"`,
 	gates:        []Gate_Result `json:"gates"`,
@@ -104,7 +105,7 @@ analyse :: proc(p: ^Project, command: string, sections: Sections) -> (report: Re
 	for section in sections do append(&names, strings.to_lower(fmt.aprint(section)))
 	report.sections = names[:]
 	report.project = {root = p.root, packages = len(p.packages), files = len(p.files), procedures = len(p.procs)}
-	report.settings = describe_settings(p.config)
+	report.settings, report.idle_patterns = describe_settings(p.config), idle_patterns(p)
 	version := run_command(p.runner, {"odin", "version"})
 	if version.status == .Exited && version.exit_code == 0 do report.toolchain = first_line(version.stdout)
 	else do add_gap(p, "toolchain", "%s", version.reason if version.reason != "" else "odin version failed")

@@ -33,7 +33,7 @@ four_aims_of_a_project :: proc(t: ^testing.T) {
 	runner: lens.Runner
 	config := fixture_config()
 	config.test_files = {"*_test.odin"}
-	config.debug_files = {"tool.odin"}
+	config.debug_files = {"tool.odin", "tols.odin"}
 	project := load_fixture(t, &runner, "aims", config)
 	defer lens.runner_destroy(&runner)
 	report := lens.analyse(project, "measure", {.Measurements})
@@ -45,6 +45,8 @@ four_aims_of_a_project :: proc(t: ^testing.T) {
 	expect_same(t, unused[:], marked(project, "// is: "))
 	expect_same(t, escapes[:], marked(project, "// escape: "))
 	testing.expect_value(t, m.usage.undecided, 6) // World._pad, Kind.One, Kind.Two and what Colour and Place hold
+
+	expect_same(t, lens.idle_patterns(project), {`debug_files "tols.odin"`})
 
 	// Counted by hand: a line with code and a comment is a code line.
 	testing.expect_value(t, m.volume.debug, lens.Volume{code = 4, comment = 0, blank = 1, tokens = 22})

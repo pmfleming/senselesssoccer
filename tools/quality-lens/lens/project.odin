@@ -75,6 +75,7 @@ Project :: struct {
 	procs:        [dynamic]^Procedure,
 	proc_by_decl: map[Decl_Key]^Procedure,
 	gaps:         [dynamic]Gap,
+	excluding:    map[string]bool, // the exclude patterns that matched something
 }
 
 add_gap :: proc(p: ^Project, scope, format: string, args: ..any) {
@@ -122,7 +123,7 @@ package_directories :: proc(p: ^Project) -> (dirs: []string, problem: string) {
 		has_source := false
 		for entry in entries {
 			full := fmt.aprintf("%s/%s", dir, entry.name)
-			if strings.has_prefix(entry.name, ".") || glob_match_any(p.config.exclude, relative_path(p, full)) do continue
+			if strings.has_prefix(entry.name, ".") || is_excluded(p, relative_path(p, full)) do continue
 			#partial switch entry.type {
 			case .Directory: append(&pending, full)
 			case .Regular: has_source ||= strings.has_suffix(entry.name, ".odin")
@@ -132,6 +133,31 @@ package_directories :: proc(p: ^Project) -> (dirs: []string, problem: string) {
 	}
 	slice.sort(found[:])
 	return found[:], ""
+}
+
+@(private = "file")
+is_excluded :: proc(p: ^Project, path: string) -> (excluded: bool) {
+	for pattern in p.config.exclude do if glob_match(pattern, path) do excluded, p.excluding[pattern] = true, true
+	return
+}
+
+// Patterns of the config that match nothing. That can be meant, as for files
+// of an older revision, or be a misspelling that switches the setting off.
+idle_patterns :: proc(p: ^Project) -> []string {
+	idle := make([dynamic]string)
+	for pattern in p.config.exclude do if !p.excluding[pattern] do append(&idle, fmt.aprintf("exclude %q", pattern))
+	note :: proc(p: ^Project, idle: ^[dynamic]string, setting: string, patterns: []string) {
+		search: for pattern in patterns {
+			for file in p.files do if glob_match(pattern, file.path) do continue search
+			append(idle, fmt.aprintf("%s %q", setting, pattern))
+		}
+	}
+	if raw_data(p.config.test_files) != raw_data(DEFAULT_TEST_FILES) do note(p, &idle, "test_files", p.config.test_files)
+	note(p, &idle, "debug_files", p.config.debug_files)
+	for run in p.config.coverage.runs do if run.file != "" do note(p, &idle, "coverage.runs file", {run.file})
+	for id, setting in p.config.rules do note(p, &idle, fmt.aprintf("rules[%q].exclude", id), setting.exclude)
+	slice.sort(idle[:])
+	return idle[:]
 }
 
 relative_path :: proc(p: ^Project, full: string) -> string {
@@ -157,7 +183,7 @@ load_package :: proc(p: ^Project, dir: string) -> (problem: string) {
 	for name in names {
 		full := fmt.aprintf("%s/%s", dir, name)
 		path := relative_path(p, full)
-		if glob_match_any(p.config.exclude, path) do continue
+		if is_excluded(p, path) do continue
 		src, read_err := os.read_entire_file(full, context.allocator)
 		if read_err != nil {
 			add_gap(p, path, "could not be read: %v", read_err)

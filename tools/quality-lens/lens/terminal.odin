@@ -16,6 +16,7 @@ print_report :: proc(report: ^Report, all: bool) {
 		fmt.println("\nMissing evidence")
 		for gap in report.gaps do fmt.printfln("  %s: %s", gap.scope, gap.reason)
 	}
+	if len(report.idle_patterns) > 0 do fmt.printfln("\nPatterns of the config that match no file: %s", strings.join(report.idle_patterns, ", "))
 	if report.baseline.path != "" {
 		fmt.printfln("\nBaseline: %d findings accepted, %d entries no longer found", report.baseline.accepted, report.baseline.stale)
 	}
