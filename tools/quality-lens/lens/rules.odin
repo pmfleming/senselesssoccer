@@ -36,6 +36,7 @@ Finding :: struct {
 	procedure:   string `json:"procedure"`,
 	class:       string `json:"class"`, // "project" or "test"
 	message:     string `json:"message"`,
+	excess:      f64 `json:"excess"`, // of a signal: how far the measurement is beyond its limit
 	fingerprint: string `json:"fingerprint"`,
 	status:      string `json:"status"`, // "new" or "baseline"
 }

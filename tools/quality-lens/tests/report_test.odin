@@ -46,6 +46,18 @@ baseline_accepts_old_findings_only :: proc(t: ^testing.T) {
 }
 
 @(test)
+baseline_accepts_no_more_than_it_saw :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	baseline := lens.Baseline{findings = {{fingerprint = "a", excess = 5}}}
+	findings := []lens.Finding{{fingerprint = "a", excess = 6, status = "new"}, {fingerprint = "a", excess = 4, status = "new"}}
+	accepted, stale := lens.apply_baseline(baseline, findings)
+	testing.expect_value(t, findings[0].status, "new")
+	testing.expect_value(t, findings[1].status, "baseline")
+	testing.expect_value(t, accepted, 1)
+	testing.expect_value(t, stale, 0)
+}
+
+@(test)
 missing_evidence_is_not_a_pass :: proc(t: ^testing.T) {
 	config := lens.default_config()
 	arena: Arena

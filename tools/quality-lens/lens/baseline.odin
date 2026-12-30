@@ -4,10 +4,10 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 
-BASELINE_SCHEMA :: "oqlens.baseline/1"
+BASELINE_SCHEMA :: "oqlens.baseline/2"
 
 // Accepted findings. The text beside each fingerprint is for the reader of a
-// diff; only the fingerprint is compared.
+// diff; only the fingerprint and the excess are compared.
 Baseline :: struct {
 	schema:   string `json:"schema"`,
 	findings: []Baseline_Entry `json:"findings"`,
@@ -19,6 +19,7 @@ Baseline_Entry :: struct {
 	file:        string `json:"file"`,
 	procedure:   string `json:"procedure"`,
 	message:     string `json:"message"`,
+	excess:      f64 `json:"excess"`,
 }
 
 Baseline_Result :: struct {
@@ -43,20 +44,22 @@ read_json :: proc(path: string, value: ^$T, found: ^string, schema: string) -> (
 }
 
 apply_baseline :: proc(baseline: Baseline, findings: []Finding) -> (accepted, stale: int) {
-	known := make(map[string]bool)
-	for entry in baseline.findings do known[entry.fingerprint] = true
+	known := make(map[string]f64)
+	for entry in baseline.findings do known[entry.fingerprint] = entry.excess
 	matched := make(map[string]bool)
 	for &finding in findings {
-		if !known[finding.fingerprint] do continue
-		finding.status = "baseline"
+		excess := known[finding.fingerprint] or_continue
 		matched[finding.fingerprint] = true
+		// What was accepted may get better, not worse.
+		if finding.excess <= excess do finding.status = "baseline"
+		else do finding.message = fmt.aprintf("%s (worse than the baseline accepts)", finding.message)
 	}
 	return len(matched), len(known) - len(matched)
 }
 
 write_baseline :: proc(path: string, findings: []Finding) -> (problem: string) {
 	entries := make([]Baseline_Entry, len(findings))
-	for finding, i in findings do entries[i] = {finding.fingerprint, finding.rule, finding.file, finding.procedure, finding.message}
+	for finding, i in findings do entries[i] = {finding.fingerprint, finding.rule, finding.file, finding.procedure, finding.message, finding.excess}
 	return write_json(path, Baseline{BASELINE_SCHEMA, entries})
 }
 
