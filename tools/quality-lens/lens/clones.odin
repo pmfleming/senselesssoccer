@@ -43,12 +43,13 @@ MAX_WINDOW_REPEATS :: 64
 // Finds code inside procedures that repeats in shape and in the names that
 // carry its meaning. Local names and literal values may differ, so a renamed
 // copy is still a copy; fields, procedures and types must agree.
-find_clones :: proc(p: ^Project) -> (report: Clone_Report) {
-	tokens := clone_tokens(p)
+// Tests are looked through apart from all other code.
+find_clones :: proc(p: ^Project, in_tests := false) -> (report: Clone_Report) {
+	tokens := clone_tokens(p, in_tests)
 	matches := repeated_ranges(tokens, p.config.clones.min_tokens, p.config.clones.min_lines)
 	report.groups = group_matches(p, tokens, matches)
 
-	for file in p.files do if file.class != .Test do for kind, i in file.lines {
+	for file in p.files do if (file.class == .Test) == in_tests do for kind, i in file.lines {
 		if kind != .Code do continue
 		report.source_lines += 1
 		copied: for group in report.groups do for instance in group.instances {
@@ -64,7 +65,7 @@ find_clones :: proc(p: ^Project) -> (report: Clone_Report) {
 }
 
 @(private = "file")
-clone_tokens :: proc(p: ^Project) -> []Clone_Token {
+clone_tokens :: proc(p: ^Project, in_tests: bool) -> []Clone_Token {
 	tokens := make([dynamic]Clone_Token)
 	ids := make(map[string]i32)
 	separator := i32(-1)
@@ -77,7 +78,7 @@ clone_tokens :: proc(p: ^Project) -> []Clone_Token {
 		at := 0
 		for procedure, i in file.procs {
 			// Inner procedures are part of the text of the outer one.
-			if procedure.class == .Test || file.tree[procedure.node].owner != NO_NODE do continue
+			if (procedure.class == .Test) != in_tests || file.tree[procedure.node].owner != NO_NODE do continue
 			locals := local_names(file, procedure)
 			body := procedure.lit.body
 			for at < len(scanned) && scanned[at].pos.offset < body.pos.offset do at += 1

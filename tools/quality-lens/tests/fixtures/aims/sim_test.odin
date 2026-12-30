@@ -30,6 +30,12 @@ starts_over :: proc(t: ^testing.T) {
 	testing.expect_value(t, w.score, 0)
 }
 
+@(test)
+only_runs :: proc(t: ^testing.T) {
+	w := World{limit = 5}
+	step(&w)
+}
+
 when false {
 	@(test)
 	never_built :: proc(t: ^testing.T) {

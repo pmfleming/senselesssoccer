@@ -52,6 +52,7 @@ Measurements :: struct {
 	files:      []File_Measurement `json:"files"`,
 	procedures: []Procedure_Measurement `json:"procedures"`,
 	clones:     Clone_Report `json:"clones"`,
+	test_clones:     Clone_Report `json:"test_clones"`,
 	coupling:   Coupling_Report `json:"coupling"`,
 	churn:      Churn_Report `json:"churn"`,
 	hotspots:   []Hotspot `json:"hotspots"`,
@@ -139,7 +140,7 @@ measure :: proc(p: ^Project, imports: []Import, uses: []File_Use, findings: ^[dy
 		procedures[i] = {procedure.file.path, procedure.line, procedure.name, class_name(procedure.class), pm.lines, pm.statements, pm.parameters, pm.nesting, pm.cyclomatic, pm.cognitive, math.round(pm.effort), pm.tokens}
 	}
 	m.files, m.procedures = files, procedures
-	m.clones = find_clones(p)
+	m.clones, m.test_clones = find_clones(p), find_clones(p, in_tests = true)
 	index := index_usage(p)
 	m.coupling = measure_coupling(p, imports, uses, index)
 	m.usage = report_usage(p, index)

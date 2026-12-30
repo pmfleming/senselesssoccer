@@ -3,6 +3,7 @@ package lens
 import "core:fmt"
 import "core:odin/ast"
 import tf "core:odin/tool-format"
+import "core:slice"
 import "core:strings"
 
 rule_discarded_error :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
@@ -191,7 +192,8 @@ rule_unimplemented :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> 
 	return
 }
 
-rule_test_without_check :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
+// Whether anything the test calls could fail it.
+checks_something :: proc(p: ^Project, test: ^Procedure) -> bool {
 	can_fail :: proc(file: ^Source_File, site: Call_Site) -> bool {
 		if site.callee == nil do return true // unknown code may check
 		name := site.callee.name
@@ -205,11 +207,16 @@ rule_test_without_check :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding
 		for argument in site.call.args do if expr_type(file, argument) == "^T" do return true
 		return false
 	}
+	index, _ := slice.linear_search(test.file.procs[:], test)
+	_, found := reaches(p, test.file, test.node, test.file.tree[test.node].end, index, can_fail)
+	return found
+}
+
+rule_test_without_check :: proc(p: ^Project, rule: ^Rule, out: ^[dynamic]Finding) -> (abstained: string) {
 	for file in p.files {
 		if !rule_covers(rule, file) do continue
-		for procedure, index in file.procs {
-			if !procedure.is_test || is_inactive(file, procedure.name_offset) do continue
-			if _, found := reaches(p, file, procedure.node, file.tree[procedure.node].end, index, can_fail); found do continue
+		for procedure in file.procs {
+			if !procedure.is_test || is_inactive(file, procedure.name_offset) || checks_something(p, procedure) do continue
 			report(p, rule, out, file, procedure.node, "%s checks nothing", procedure.name)
 		}
 	}

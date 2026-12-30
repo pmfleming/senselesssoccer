@@ -163,6 +163,7 @@ test_metrics :: proc(out: ^[dynamic]Aim_Metric, m: ^Measurements) {
 	add(out, "coverage.never", "product procedures no test runs", f64(never), "lower", known)
 	add(out, "test.lines", "test code lines", f64(test_lines), "lower")
 	add(out, "test.tokens", "test tokens (not changed by layout)", f64(m.volume.test.tokens), "lower")
+	add(out, "test.clones", "duplicated test lines", f64(m.test_clones.duplicated_lines), "lower")
 	add(out, "test.procedures", "@(test) procedures", f64(m.test_procedures), "")
 	add(out, "test.ratio", "product code lines per test code line", f64(m.volume.project.code) / f64(max(test_lines, 1)), "", test_lines > 0)
 	add(out, "test.gain", "product units covered per test code line", f64(c.covered) / f64(max(test_lines, 1)), "higher", known && test_lines > 0)

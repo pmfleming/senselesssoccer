@@ -40,6 +40,8 @@ Test_Coverage :: struct {
 	lines:     int `json:"lines"`, // code lines of the test itself, without its helpers
 	covered:   int `json:"covered"`, // product units it runs
 	own:       int `json:"own"`, // of those, the ones no other test runs
+	checks:    bool `json:"checks"`, // whether something in it can fail
+	within:    string `json:"within"`, // another test that runs all it runs
 	removable: bool `json:"removable"`, // it and all others so marked could go without losing a covered unit
 	seconds:   f64 `json:"seconds"`,
 }
@@ -125,12 +127,13 @@ prepare_runs :: proc(s: ^Session) {
 		binary := build_for_coverage(s, pkg, "-build-mode:test", "-define:ODIN_TEST_FANCY=false")
 		if binary == "" do continue
 		if !s.p.config.coverage.per_test {
-			add_run(s, binary, nil, {name = pkg.path, whole = true})
+			add_run(s, binary, nil, {name = pkg.path, whole = true, checks = true})
 			continue
 		}
 		for test in tests {
 			result := Test_Coverage{name = fmt.aprintf("%s.%s", pkg.name, test.name)}
 			result.lines, _ = declaration_volume(test.file, &test.lit.expr_base)
+			result.checks = test.file.semantics == nil || checks_something(s.p, test)
 			add_run(s, binary, {fmt.aprintf("-tests:%s", result.name)}, result, test)
 		}
 	}
@@ -140,7 +143,7 @@ prepare_runs :: proc(s: ^Session) {
 		for pkg in s.p.packages {
 			if pkg.path != run.package_path do continue
 			found = true
-			if binary := build_for_coverage(s, pkg); binary != "" do add_run(s, binary, run.args, {name = run.name, whole = true})
+			if binary := build_for_coverage(s, pkg); binary != "" do add_run(s, binary, run.args, {name = run.name, whole = true, checks = true})
 		}
 		if !found do s.failure = fmt.aprintf("coverage.runs names %q, which is not a measured package", run.package_path)
 	}
@@ -315,13 +318,19 @@ summarise_tests_run :: proc(s: ^Session) -> []Test_Coverage {
 	return tests
 }
 
-// Longest first, takes away each test whose units others still run.
+// Takes away each test whose units others still run: first those that check
+// nothing, then the longest.
 @(private = "file")
 mark_removable :: proc(s: ^Session, tests: []Test_Coverage) {
 	left := make(map[^Unit]int)
 	for _, unit in s.units do if unit.procedure.class == .Project do left[unit] = len(unit.tests)
 	order := make([dynamic][2]int)
-	for test, i in tests do if test.own == 0 && !test.whole do append(&order, [2]int{-test.lines, i})
+	for &test, i in tests do if test.own == 0 && !test.whole {
+		append(&order, [2]int{-test.lines if test.checks else min(int), i})
+		shared := make([]int, len(tests)) // units it has in common with each test
+		for unit in left do if slice.contains(unit.tests[:], i) do for other in unit.tests do shared[other] += 1
+		for other, k in tests do if k != i && shared[k] > 0 && shared[k] == test.covered do test.within = other.name
+	}
 	slice.sort_by(order[:], proc(a, b: [2]int) -> bool {return a[0] < b[0] || (a[0] == b[0] && a[1] < b[1])})
 	next: for entry in order {
 		i := entry[1]

@@ -128,17 +128,22 @@ print_reduction :: proc(m: ^Measurements) {
 		if cut(i, 15, len(m.usage.unused)) do break
 		fmt.printfln("    %s:%d %s %s: %s", item.file, item.line, item.kind, item.name, unused_text(item.status))
 	}
-	for group, i in m.clones.groups {
-		if i == 0 do fmt.printfln("  Copies (%.1f%% of lines)", m.clones.percent)
-		if cut(i, 5, len(m.clones.groups)) do break
-		places := make([dynamic]string)
-		for instance in group.instances do append(&places, fmt.aprintf("%s:%d-%d", instance.file, instance.start_line, instance.end_line))
-		fmt.printfln("    %d tokens: %s", group.tokens, strings.join(places[:], ", "))
-	}
+	print_copies(&m.clones)
 	fmt.println("  Escape hatches in product code")
 	for kind in ESCAPE_KINDS {
 		count := count_escapes(m.escapes, kind[0], "project")
 		if count > 0 do fmt.printfln("    %5d  %s: %s", count, kind[0], kind[1])
+	}
+}
+
+@(private = "file")
+print_copies :: proc(clones: ^Clone_Report) {
+	for group, i in clones.groups {
+		if i == 0 do fmt.printfln("  Copies (%.1f%% of lines)", clones.percent)
+		if cut(i, 5, len(clones.groups)) do break
+		places := make([dynamic]string)
+		for instance in group.instances do append(&places, fmt.aprintf("%s:%d-%d", instance.file, instance.start_line, instance.end_line))
+		fmt.printfln("    %d tokens: %s", group.tokens, strings.join(places[:], ", "))
 	}
 }
 
@@ -157,7 +162,17 @@ print_tests :: proc(m: ^Measurements) {
 		if cut(i, 10, len(missed)) do break
 		fmt.printfln("    %4d of %4d not run  %s:%d %s", procedure.units - procedure.covered, procedure.units, procedure.file, procedure.line, procedure.procedure)
 	}
-	for test in c.tests do if test.removable do fmt.printfln("  Adds no coverage of its own, though its checks may matter: %s (%d lines)", test.name, test.lines)
+	tests := slice.clone(c.tests)
+	slice.stable_sort_by(tests, proc(a, b: Test_Coverage) -> bool {return a.own < b.own})
+	if len(tests) > 0 do fmt.printfln("  Tests, those that add least first\n    %6s %8s %8s", "lines", "units", "alone")
+	for test, i in tests {
+		if cut(i, 20, len(tests)) do break
+		note := ""
+		if !test.checks do note = ": checks nothing"
+		else if test.removable do note = fmt.aprintf(": %s, though its checks may matter", fmt.aprintf("%s runs all of it", test.within) if test.within != "" else "others run all of it")
+		fmt.printfln("    %6d %8d %8d  %s%s", test.lines, test.covered, test.own, test.name, note)
+	}
+	print_copies(&m.test_clones)
 	whole := 0
 	for test in c.tests do if test.whole do whole += 1
 	if whole > 0 do fmt.printfln("  %d runs test everything at once, so what each of their checks adds is not known", whole)

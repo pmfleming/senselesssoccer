@@ -75,13 +75,18 @@ four_aims_of_a_project :: proc(t: ^testing.T) {
 		testing.expect(t, !procedure.built)
 		testing.expect_value(t, procedure.covered, 0)
 	}
-	testing.expect_value(t, len(c.tests), 3) // the fourth is never built
+	testing.expect_value(t, len(c.tests), 4) // the fifth is never built
 	own, removable: map[string]int
 	for test in c.tests do own[test.name], removable[test.name] = test.own, int(test.removable)
 	testing.expect_value(t, own["main.starts_over"], 1) // score = 0
 	testing.expect_value(t, own["main.counts_up"], 0)
 	testing.expect_value(t, removable["main.counts_up_again"], 1) // the longer of the two that agree
 	testing.expect_value(t, removable["main.counts_up"], 0)
+	testing.expect_value(t, removable["main.only_runs"], 1) // short, but it checks nothing
+	for test in c.tests {
+		testing.expect_value(t, test.checks, test.name != "main.only_runs")
+		if test.name == "main.counts_up_again" do testing.expect(t, test.within != "")
+	}
 }
 
 @(test)
