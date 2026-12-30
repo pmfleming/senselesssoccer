@@ -68,7 +68,7 @@ four_aims_of_a_project :: proc(t: ^testing.T) {
 	case "step":
 		// Its first lines hold several statements; only what follows the 50 never ran.
 		testing.expect(t, procedure.built)
-		testing.expectf(t, slice.equal(procedure.missed, []int{33}), "missed %v", procedure.missed)
+		testing.expectf(t, slice.equal(procedure.missed, []int{34}), "missed %v", procedure.missed)
 		testing.expect_value(t, procedure.units - procedure.covered, 2)
 	case "main", "dead":
 		testing.expect(t, !procedure.built)

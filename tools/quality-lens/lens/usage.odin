@@ -189,7 +189,8 @@ collect_uses :: proc(index: ^Usage_Index, file: ^Source_File) {
 	from_end := 0
 	for node, i in file.tree {
 		if i >= from_end do from = nil
-		if decl, is_decl := node.node.derived.(^ast.Value_Decl); is_decl && from == nil && len(decl.names) > 0 {
+		// In `a, b := 1, f()` it is not worth telling whose f is; it counts as used.
+		if decl, is_decl := node.node.derived.(^ast.Value_Decl); is_decl && from == nil && len(decl.names) == 1 {
 			from, from_end = index.by_key[{file.fullpath, decl.names[0].pos.offset}], node.end
 		}
 		settle_indirect_uses(index, file, i)

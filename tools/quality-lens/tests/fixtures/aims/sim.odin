@@ -26,15 +26,18 @@ Kind :: enum {
 UNUSED :: 4 // is: unused
 only_tested :: 5 // is: test_only
 counter: int // is: write_only
+idle, chosen := 1, choose() // is: unused
 
 step :: proc(w: ^World) {
-	w.stale, counter = 1, 1
+	w.stale, counter = chosen, 1
 	if w.score > w.limit do w.score = 0; else do w.score += 1
 	if w.score == 50 { w.score = 2; return }
 	for _ in Kind do if mood(w) == .Calm do continue
 }
 
 mood :: proc(w: ^World) -> Mood { return .Calm }
+
+choose :: proc "contextless" () -> int { return 1 }
 
 tuned :: proc(w: ^World) -> int { return w.score * 2 } // is: debug_only
 
