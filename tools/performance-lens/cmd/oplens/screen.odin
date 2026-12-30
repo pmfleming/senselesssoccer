@@ -23,8 +23,6 @@ Screen :: struct {
 	hash:        u64, // of all complete frames
 	hash_images: bool, // with their pixels in place of the names, which differ in every run
 	images:      int, // released shared-memory images
-	keep:        bool, // record all output in `kept`
-	kept:        [dynamic]u8,
 
 	// position within an escape sequence
 	mode:        enum { Text, Escape, Control, Command, Command_End },
@@ -35,7 +33,6 @@ Screen :: struct {
 Frame_End :: proc(s: ^Screen, at: time.Tick, user: rawptr)
 
 screen_feed :: proc(s: ^Screen, bytes: []u8, at: time.Tick, on_frame: Frame_End = nil, user: rawptr = nil) {
-	if s.keep do append(&s.kept, ..bytes)
 	for b in bytes {
 		s.total += 1
 		append(&s.frame, b)

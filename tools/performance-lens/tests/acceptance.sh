@@ -32,7 +32,7 @@ measure() { build/oplens measure --config "$(promise "$2")" --scenario "$1"; }
 
 mkdir -p build
 build() { odin build "$@" -o:speed -vet || echo "$1" >>"$work/broken"; }
-build cmd/oplens -define:OPLENS=true -out:build/oplens &
+build cmd/oplens -out:build/oplens &
 build tests/loop -define:OPLENS=true -out:build/loop &
 build tests/tty -define:OPLENS=true -out:build/tty &
 build tests/loop -out:build/loop-off &
@@ -79,8 +79,6 @@ check "no answer to input" 4 "only 0 of 100 inputs were answered" measure deaf "
 check "a word that comes and goes by itself" 4 "without a key" measure blinking "{scenario: 'blinking', metric: 'latency.p50_ms', max: 50}"
 
 if command -v cage >/dev/null && command -v ghostty >/dev/null; then
-	# The fixture mentions a shared image, which a replay must refuse.
-	check "a replay that cannot be faithful" 4 "cannot be replayed" measure real "{scenario: 'real', metric: 'frames.count', min: 50}"
 	check "a program in a real terminal" 0 "[pass] p" measure homeless "{scenario: 'homeless', metric: 'frames.count', min: 50}"
 else
 	check "no terminal on this machine" 4 "no terminal: cage is not installed" measure homeless "{scenario: 'homeless', metric: 'frames.count', min: 50}"

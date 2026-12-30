@@ -141,7 +141,6 @@ main :: proc() {
 	case "measure": os.exit(command_measure(o))
 	case "check": os.exit(command_check(o))
 	case "bridge": os.exit(command_bridge(o))
-	case "replay": os.exit(command_replay(o)) // runs inside the terminal
 	case "doctor": os.exit(command_doctor(o))
 	case "help", "--help", "-h": fmt.println(HELP)
 	case: fatal("unknown command %s; see oplens help", os.args[1])

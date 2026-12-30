@@ -54,15 +54,12 @@
 			cols: 160, rows: 45, warmup_frames: 50, digest: "Output",
 		},
 
-		// The same frames played into a real terminal at the game's speed: what
-		// the output costs the terminal, without the game.
+		// In a real terminal, each frame waiting until the last was read.
 		terminal_octant: {
-			kind: "Replay",
+			kind: "Terminal",
 			command: ["build/terminal-lens", "--bench", "/dev/null", "--seed", "7", "--mode", "octant"],
-			cols: 160, rows: 45, launches: 3, warmup_frames: 50,
+			launches: 3, warmup_frames: 50,
 		},
-		// The game itself in a real terminal, each frame waiting for the last to
-		// be read. Kitty images go through shared memory only this way.
 		terminal_kitty: {
 			kind: "Terminal",
 			command: ["build/terminal-lens", "--bench", "/dev/null", "--seed", "7", "--mode", "kitty"],

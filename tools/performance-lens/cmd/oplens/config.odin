@@ -18,7 +18,6 @@ Kind :: enum {
 	Pty,      // a simulated terminal that answers queries and reads instantly
 	Latency,  // Pty, with scripted input
 	Terminal, // inside a real terminal
-	Replay,   // output captured from a simulated terminal, played into a real one
 }
 
 Digest_Source :: enum { None, Probe, Output }
@@ -43,7 +42,6 @@ Scenario :: struct {
 	samples:       int, // 100
 
 	deadline_ms:   f64, // the configuration's, if 0
-	interval_ms:   f64, // Replay: time between frames; the deadline if 0
 }
 
 Gate :: struct {
@@ -135,8 +133,7 @@ parse_config :: proc(text: []u8) -> (c: Config, problem: string) {
 		if s.cell_h == 0 do s.cell_h = 16
 		if s.samples == 0 do s.samples = 100
 		if s.deadline_ms == 0 do s.deadline_ms = c.deadline_ms
-		if s.interval_ms == 0 do s.interval_ms = s.deadline_ms
-		if !is_finite(s.deadline_ms) || !is_finite(s.interval_ms) || s.deadline_ms < 0 || s.interval_ms < 0 || s.launches < 0 || s.warmup_frames < 0 || s.timeout_ms < 0 || s.run_ms < 0 || s.read_bytes_per_ms < 0 do return c, fmt.tprintf("scenario %s has a negative or endless number", id)
+		if !is_finite(s.deadline_ms) || s.deadline_ms < 0 || s.launches < 0 || s.warmup_frames < 0 || s.timeout_ms < 0 || s.run_ms < 0 || s.read_bytes_per_ms < 0 do return c, fmt.tprintf("scenario %s has a negative or endless number", id)
 		if s.run_ms > 0 && s.run_ms >= s.timeout_ms do return c, fmt.tprintf("scenario %s: run_ms must be below timeout_ms", id)
 		if s.kind == .Latency && (s.send == "" || s.expect == "" || s.reset == "") do return c, fmt.tprintf("scenario %s needs send, expect and reset", id)
 	}
