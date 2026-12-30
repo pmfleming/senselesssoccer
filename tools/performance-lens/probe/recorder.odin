@@ -25,6 +25,7 @@ Site :: struct {
 @(private)
 Counter :: struct {
 	backing: runtime.Allocator,
+	bypassed: bool, // some frame began with another allocator in its context
 	allocs:  i64,
 	bytes:   i64,
 	sites:   [MAX_SITES]Site,
@@ -228,8 +229,11 @@ _finish :: proc() {
 		strings.write_byte(&b, '\n')
 	}
 	for c, i in ([2]^Counter{&state.heap, &state.temp}) {
+		kind := "heap" if i == 0 else "temp"
+		// Nothing counted is not the same as nothing allocated.
+		if !c.bypassed do fmt.sbprintf(&b, "counted\t%s\n", kind)
 		for s, n in c.sites do if s.allocs > 0 {
-			fmt.sbprintf(&b, "site\t%s\t%d\t%d\t%s\t%d\t%s\n", "heap" if i == 0 else "temp", s.allocs, s.bytes, "(other places)" if n == MAX_SITES - 1 else s.loc.file_path, s.loc.line, s.loc.procedure)
+			fmt.sbprintf(&b, "site\t%s\t%d\t%d\t%s\t%d\t%s\n", kind, s.allocs, s.bytes, "(other places)" if n == MAX_SITES - 1 else s.loc.file_path, s.loc.line, s.loc.procedure)
 		}
 	}
 	if state.hashed do fmt.sbprintf(&b, "digest\t%016x\n", state.hash)

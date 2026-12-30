@@ -32,7 +32,7 @@ import "base:runtime"
 ENABLED :: #config(OPLENS, false)
 MAX_FRAMES :: #config(OPLENS_MAX_FRAMES, 120_000)
 
-LOG_VERSION :: 1
+LOG_VERSION :: 2
 
 // Time is charged to exactly one phase at a time, so phases add up to the
 // frame. Wait and Consume are idle time and do not count as work.
@@ -67,7 +67,11 @@ when ENABLED {
 	begin :: proc() { _begin() }
 	finish :: proc() { _finish() }
 
-	frame :: proc "contextless" () { _frame() }
+	frame :: proc() {
+		state.heap.bypassed ||= context.allocator.data != &state.heap
+		state.temp.bypassed ||= context.temp_allocator.data != &state.temp
+		_frame()
+	}
 	phase :: proc "contextless" (p: Phase) { _phase(p) }
 	steps :: proc "contextless" (n: int) { if state.on do state.current.steps += i64(n) }
 	dropped :: proc "contextless" (n: int) { if state.on do state.current.dropped += i64(n) }

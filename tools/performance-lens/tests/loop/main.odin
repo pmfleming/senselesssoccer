@@ -21,7 +21,8 @@ spin :: proc(us: int) {
 main :: proc() {
 	oplens.begin()
 	defer oplens.finish()
-	context.allocator = oplens.counted(context.allocator)
+	counted := oplens.counted(context.allocator)
+	context.allocator = counted if os.get_env("UNCOUNTED", context.allocator) == "" else context.allocator
 	context.temp_allocator = oplens.counted_temp(context.temp_allocator)
 
 	frames, us, alloc_every, slow_every := arg(1, 100), arg(2, 50), arg(3, 0), arg(4, 0)

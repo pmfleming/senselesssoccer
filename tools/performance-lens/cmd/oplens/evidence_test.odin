@@ -16,7 +16,9 @@ frames :: proc(n: int, slow := 0) -> Log {
 		f.phases[.Wait] = 20e6 - f.phases[.Draw]
 		append(&out, f)
 	}
-	return {frames = out[:]}
+	log: Log
+	log.frames, log.counted["heap"] = out[:], true
+	return log
 }
 
 @(test)
@@ -45,6 +47,7 @@ frames_become_metrics :: proc(t: ^testing.T) {
 	expect(t, m["heap.frames"], 1)
 	expect(t, m["steps.catch_up"], 2)
 	expect(t, "phase.encode.p50_ms" in m, false)
+	expect(t, "temp.p50_bytes" in m, false) // never counted
 	expect(t, "phase.draw.p99_ms" in m, true)
 }
 
@@ -61,7 +64,7 @@ no_p99_from_few_frames :: proc(t: ^testing.T) {
 damaged_logs_are_refused :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	frame := "f\t1\t0\t0\t0\t0\t0\t0\t0\t0\t-1\t1\t0\t5\t0\t0\t0\t0\t0\t0\n"
-	good := strings.concatenate({"oplens-log\t1\ncost\t5\n", frame, "digest\tabc\nend\t1\t0\n"})
+	good := strings.concatenate({"oplens-log\t2\ncost\t5\n", frame, "digest\tabc\nend\t1\t0\n"})
 	log, problem := parse_log(good)
 	expect(t, problem, "")
 	expect(t, len(log.frames), 1)
@@ -69,11 +72,11 @@ damaged_logs_are_refused :: proc(t: ^testing.T) {
 	expect(t, log.digest, "abc")
 	for text in ([]string{
 		"",
-		"oplens-log\t2\nend\t0\t0\n",
-		strings.concatenate({"oplens-log\t1\n", frame}), // killed before finish
-		strings.concatenate({"oplens-log\t1\n", frame, "end\t2\t0\n"}), // a frame lost
-		strings.concatenate({"oplens-log\t1\n", frame, "end\t1\t3\n"}), // ran out of records
-		strings.concatenate({"oplens-log\t1\nf\t1\t2\n", "end\t1\t0\n"}),
+		"oplens-log\t1\nend\t0\t0\n",
+		strings.concatenate({"oplens-log\t2\n", frame}), // killed before finish
+		strings.concatenate({"oplens-log\t2\n", frame, "end\t2\t0\n"}), // a frame lost
+		strings.concatenate({"oplens-log\t2\n", frame, "end\t1\t3\n"}), // ran out of records
+		strings.concatenate({"oplens-log\t2\nf\t1\t2\n", "end\t1\t0\n"}),
 	}) {
 		_, p := parse_log(text)
 		testing.expectf(t, p != "", "accepted %q", text)

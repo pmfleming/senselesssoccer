@@ -21,6 +21,7 @@ Log :: struct {
 	frames: []probe.Frame,
 	notes:  map[string]string,
 	sites:  []Site,
+	counted: map[string]bool, // "heap" and "temp", if the program had them counted
 	digest: string,
 	cost_ns: i64, // what the probes themselves add to a frame
 	run_delay_ns: i64, // time the process was ready to run but had no processor
@@ -73,6 +74,8 @@ parse_log :: proc(text: string) -> (log: Log, problem: string) {
 			v: [3]i64
 			if bad = len(f) != 7 || !integers({f[2], f[3], f[5]}, v[:]); bad do break
 			append(&sites, Site{f[1], v[0], v[1], fmt.aprintf("%s:%d", f[4], v[2]), f[6]})
+		case "counted":
+			if bad = len(f) != 2; !bad do log.counted[f[1]] = true
 		case "digest":
 			if bad = len(f) != 2; !bad do log.digest = f[1]
 		case "end":
@@ -169,16 +172,18 @@ measure_frames :: proc(log: Log, warmup: int, deadline_ms: f64) -> (m: map[strin
 	add_spread(&m, "interval", "_ms", interval[:])
 	for p in probe.Phase do if total.phases[p] > 0 do add_spread(&m, fmt.tprintf("phase.%s", phase_name(p)), "_ms", phases[p][:])
 	add_spread(&m, "output", "_bytes", output[:])
-	add_spread(&m, "temp", "_bytes", temp[:])
+	if log.counted["temp"] do add_spread(&m, "temp", "_bytes", temp[:])
 	m["frames.missed"] = f64(missed)
 	m["frames.missed_preempted"] = f64(missed_preempted)
 	m["frames.late"] = f64(late)
 	m["frames.dropped"] = f64(total.dropped)
 	m["steps.catch_up"] = f64(catch_up)
-	m["heap.allocs"] = f64(total.heap_allocs)
-	m["heap.bytes"] = f64(total.heap_bytes)
-	m["heap.frames"] = f64(allocating)
-	m["heap.most_per_frame"] = f64(heap_most)
+	if log.counted["heap"] {
+		m["heap.allocs"] = f64(total.heap_allocs)
+		m["heap.bytes"] = f64(total.heap_bytes)
+		m["heap.frames"] = f64(allocating)
+		m["heap.most_per_frame"] = f64(heap_most)
+	}
 	m["os.preempted"] = f64(total.preempted)
 	m["os.faults_per_frame"] = f64(total.faults) / f64(len(frames))
 	m["os.run_delay_ms"] = f64(log.run_delay_ns) / MS
@@ -189,6 +194,17 @@ measure_frames :: proc(log: Log, warmup: int, deadline_ms: f64) -> (m: map[strin
 		m["sim.ns_per_tick"] = f64(total.phases[.Simulate]) / f64(total.steps)
 	}
 	return m, ""
+}
+
+// The likely reason why a metric is missing.
+why_missing :: proc(metric: string) -> string {
+	switch {
+	case strings.contains(metric, ".p99"): return "not measured (a p99 needs 500 values)"
+	case strings.contains(metric, ".p95"): return "not measured (a p95 needs 100 values)"
+	case strings.has_prefix(metric, "heap."): return "not measured: the program does not use oplens.counted"
+	case strings.has_prefix(metric, "temp."): return "not measured: the program does not use oplens.counted_temp"
+	}
+	return "not measured"
 }
 
 // Whether other programs on the machine can change a number.

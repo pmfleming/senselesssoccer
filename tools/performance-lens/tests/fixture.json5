@@ -11,6 +11,7 @@
 	scenarios: {
 		steady: {command: ["build/loop", "700", "50"], launches: 3, warmup_frames: 20, digest: "Probe"},
 		allocating: {command: ["build/loop", "200", "50", "10"], launches: 1, warmup_frames: 20},
+		uncounted: {command: ["build/loop", "200", "50", "10"], env: {UNCOUNTED: "1"}, launches: 1},
 		slow: {command: ["build/loop", "200", "50", "0", "20"], launches: 3, warmup_frames: 20},
 		salted: {command: ["build/loop", "700", "50", "0", "0", "1"], launches: 1, warmup_frames: 20, digest: "Probe"},
 		unprobed: {command: ["build/loop-off", "20"], launches: 1},

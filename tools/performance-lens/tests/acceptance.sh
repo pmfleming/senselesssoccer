@@ -46,7 +46,8 @@ digest=$(sed -n 's/^digest\t//p' "$work/log")
 check "a kept promise" 0 "[pass] p" measure steady \
 	"{scenario: 'steady', metric: 'heap.allocs', max: 0}, {scenario: 'steady', metric: 'digest', equals: '$digest'}, {scenario: 'steady', metric: 'work.p50_ms', max: 0.5}"
 check "a changed result" 2 "result changed" measure salted "{scenario: 'salted', metric: 'digest', equals: '$digest'}"
-check "an allocation, with its place" 2 "loop/main.odin:39" measure allocating "{scenario: 'allocating', metric: 'heap.allocs', max: 0}"
+check "an allocation, with its place" 2 "loop/main.odin:40" measure allocating "{scenario: 'allocating', metric: 'heap.allocs', max: 0}"
+check "allocations nobody counted" 4 "does not use oplens.counted" measure uncounted "{scenario: 'uncounted', metric: 'heap.allocs', max: 0}"
 check "missed deadlines" 2 "FAIL          slow frames.missed" measure slow "{scenario: 'slow', metric: 'frames.missed', max: 0}"
 check "a timing from one launch" 3 "a timing needs 3 launches" measure salted "{scenario: 'salted', metric: 'work.p50_ms', max: 0.5}"
 check "a p99 from few frames" 4 "a p99 needs 500 values" measure slow "{scenario: 'slow', metric: 'work.p99_ms', max: 5}"
@@ -57,9 +58,10 @@ check "a misspelt setting" 1 "unknown setting" measure steady "{scenario: 'stead
 
 check "a terminal program, counted" 0 "[pass] p" measure terminal \
 	"{scenario: 'terminal', metric: 'pty.frames', min: 300, max: 300}, {scenario: 'terminal', metric: 'output.max_bytes', max: 28, min: 28}, {scenario: 'terminal', metric: 'pty.shared_images', min: 1}"
-# The fixture draws every 10 ms, so an answer takes 0 to 10 ms, or 30 more.
-check "a quick answer to input" 0 "[pass] p" measure quick "{scenario: 'quick', metric: 'latency.p50_ms', min: 3, max: 8}"
-check "a slow answer to input" 0 "[pass] p" measure sluggish "{scenario: 'sluggish', metric: 'latency.p50_ms', min: 32, max: 40}"
+# The fixture draws every 10 ms, so an answer takes 0 to 10 ms, or 30 more. The limits
+# are five standard deviations of the median wide, so chance does not break them.
+check "a quick answer to input" 0 "[pass] p" measure quick "{scenario: 'quick', metric: 'latency.p50_ms', min: 1, max: 9}"
+check "a slow answer to input" 0 "[pass] p" measure sluggish "{scenario: 'sluggish', metric: 'latency.p50_ms', min: 30, max: 42}"
 check "no answer to input" 4 "only 0 of 100 inputs were answered" measure deaf "{scenario: 'deaf', metric: 'latency.p50_ms', max: 50}"
 
 if command -v cage >/dev/null && command -v ghostty >/dev/null; then
